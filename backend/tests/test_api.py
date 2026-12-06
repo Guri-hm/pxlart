@@ -92,6 +92,32 @@ class ApiTest(unittest.TestCase):
         response = self.client.post("/app/pxlart/", data={"image": (io.BytesIO(b"bad"), "test.png")})
         self.assertEqual(response.get_json()["result"], "false")
 
+    def test_pixelize_size_selection_and_validation(self):
+        image = np.zeros((3, 2), dtype=np.uint8)
+        _, encoded = cv2.imencode(".png", image)
+        for size in (1, 50, 100):
+            with self.subTest(size=size):
+                response = self.client.post("/app/pxlart/", data={
+                    "image": (io.BytesIO(encoded.tobytes()), "test.png"),
+                    "max_size": str(size),
+                })
+                pixels = response.get_json()
+                self.assertEqual((len(pixels), len(pixels[0])), (size, max(1, round(size * 2 / 3))))
+        for size in ("0", "101", "-1", "1.5", "", "9" * 5000):
+            with self.subTest(invalid_size=size):
+                response = self.client.post("/app/pxlart/", data={
+                    "image": (io.BytesIO(encoded.tobytes()), "test.png"),
+                    "max_size": size,
+                })
+                self.assertEqual(response.get_json()["result"], "false")
+        _, landscape = cv2.imencode(".png", np.zeros((2, 3), dtype=np.uint8))
+        response = self.client.post("/app/pxlart/", data={
+            "image": (io.BytesIO(landscape.tobytes()), "test.png"),
+            "max_size": "100",
+        })
+        pixels = response.get_json()
+        self.assertEqual((len(pixels), len(pixels[0])), (67, 100))
+
 
 if __name__ == "__main__":
     unittest.main()

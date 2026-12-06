@@ -1,4 +1,5 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { SketchPicker } from 'react-color'
 import IconButton from '@mui/material/IconButton';
 import ColorLensIcon from '@mui/icons-material/ColorLens';
@@ -38,6 +39,10 @@ export default function ColorPicker(params: MyProps) {
         [value: string]: number
     }>(params.state.color);
 
+    useEffect(() => {
+        setColor(params.state.color);
+    }, [params.state.color]);
+
     const handleClick = () => {
         params.setState({ ...params.state, displayColorPicker: !params.state.displayColorPicker })
     };
@@ -65,10 +70,10 @@ export default function ColorPicker(params: MyProps) {
                 </div>
             </Tooltip>
             {
-                params.state.displayColorPicker ? <div className={styles.popover}>
+                params.state.displayColorPicker ? createPortal(<div className={styles.popover}>
                     <div className={styles.cover} onClick={handleClose} ></div>
                     <SketchPicker className={styles.picker} color={color} onChange={handleChange} />
-                </div> : null
+                </div>, document.body) : null
             }
         </>
     )

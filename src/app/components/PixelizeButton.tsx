@@ -1,134 +1,103 @@
-
-import { useState, useEffect, useContext } from 'react';
+import { ChangeEvent, Dispatch, SetStateAction, useContext, useState } from 'react';
+import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
+import Slider from '@mui/material/Slider';
+import Typography from '@mui/material/Typography';
 import FileButton from './FileButton';
 import PixelizeIcon from './PixelizeIcon';
-import { AlertMessageType, AlertColor } from './alertTypes';
+import { AlertColor } from './alertTypes';
 import { AllStrokesType, PxlType } from './strokeTypes';
+import { GridCountType, MAX_EDIT_GRID_SIZE } from './gridTypes';
 import { Mode } from './modeTypes';
 import { MsgContext } from '../context/MsgContext';
 import Overlay from './Overlay';
 
 type Props = {
-    allStrokes: AllStrokesType,
-    setAllStrokes: any,
-    setGrid: any,
-    className: string,
+    allStrokes: AllStrokesType;
+    setAllStrokes: Dispatch<SetStateAction<AllStrokesType>>;
+    setGrid: Dispatch<SetStateAction<GridCountType>>;
+    className: string;
+};
+
+function isPixelMatrix(value: unknown): value is number[][][] {
+    if (!Array.isArray(value) || value.length < 1 || value.length > MAX_EDIT_GRID_SIZE) return false;
+    const width = Array.isArray(value[0]) ? value[0].length : 0;
+    if (width < 1 || width > MAX_EDIT_GRID_SIZE) return false;
+    return value.every(row => Array.isArray(row) && row.length === width &&
+        row.every(pixel => Array.isArray(pixel) && pixel.length === 3 &&
+            pixel.every(channel => Number.isInteger(channel) && channel >= 0 && channel <= 255)));
 }
 
-export default function PixelizeButton(params: Props) {
-
-    type FileObj = {
-        image: string | Blob;
-    }
-    const [shouldShow, setShow] = useState(false);
-    const [postFileData, setPostFileData] = useState<FileObj>();
+export default function PixelizeButton({ allStrokes, setAllStrokes, setGrid, className }: Props) {
+    const [image, setImage] = useState<File | null>(null);
+    const [maxSize, setMaxSize] = useState(30);
+    const [uploading, setUploading] = useState(false);
     const { setMsg } = useContext(MsgContext);
 
-    useEffect(() => {
-        if (typeof postFileData === "undefined") return;
+    const changeUploadFile = (event: ChangeEvent<HTMLInputElement>) => {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (file) setImage(file);
+    };
 
-        const upload = () => {
-
-            const setJson = (newValue: string | string[]) => {
-
-                let y = newValue.length;
-                if (y == 0) return;
-
-                const setImgStroke = (img: string | string[]) => {
-
-                    let strokes: PxlType[] = [];
-                    for (let y = 0; y < img.length; y++) {
-                        for (let x = 0; x < img[y].length; x++) {
-                            let colorRGBA = "rgba(" + [img[y][x][0], img[y][x][1], img[y][x][2], 255].join(',') + ")";
-                            if (colorRGBA == 'rgba(255,255,255,255)') continue;
-
-                            strokes.push({ c: x, r: y, color: { r: parseInt(img[y][x][0]), g: parseInt(img[y][x][1]), b: parseInt(img[y][x][2]), a: parseInt('255') }, mode: Mode.DRAW });
-                        }
-                    }
-                    const nowAllStrokes = params.allStrokes.strokes;
-                    params.setAllStrokes({
-                        strokes: [...nowAllStrokes, { pxl: strokes }]
-                    });
-                }
-
-                setImgStroke(newValue as string);
-
-                let x = newValue[0].length;
-                params.setGrid({ colsCount: x, rowsCount: y })
-                setShow(false);
-                setMsg({ type: AlertColor.success, message: "画像から作成しました", open: true })
-            };
-
-            const handleErrors = (res: any) => {
-                if (res.ok) {
-                    return res;
-                }
-
-                switch (res.status) {
-                    case 400: throw Error('INVALID_TOKEN');
-                    case 401: throw Error('UNAUTHORIZED');
-                    case 413: throw Error('画像が大きすぎます');
-                    case 500: throw Error('INTERNAL_SERVER_ERROR');
-                    case 502: throw Error('BAD_GATEWAY');
-                    case 404: throw Error('NOT_FOUND');
-                    default: throw Error('UNHANDLED_ERROR');
-                }
-            };
-
-            let formData = new FormData();
-            if (typeof postFileData == 'undefined') {
-                return false;
-            }
-            formData.append("image", postFileData.image);
-
-            fetch(`${process.env.NEXT_PUBLIC_API_BASE}/app/pxlart/`, {
+    const upload = async () => {
+        if (!image) return;
+        const formData = new FormData();
+        formData.append('image', image);
+        formData.append('max_size', String(maxSize));
+        setImage(null);
+        setUploading(true);
+        try {
+            const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE}/app/pxlart/`, {
                 method: 'POST',
                 body: formData,
-            })
-                .then(handleErrors)//サーバーサイドのエラーステータスを処理
-                .then(res => {
-                    return res.json()
-                })
-                .then((json) => {
-                    if (json["result"] == "false") { //Flask側で"false"と判断されたらアラートする
-                        throw new Error(json["message"])
-                    }
-                    setJson(json);
-                }).catch(error => {
-
-                    const msg: AlertMessageType = { message: (error.message == null) ? '通信に失敗しました' : error.message, type: AlertColor.error, open: true };
-                    setMsg(msg);
-                    setShow(false);
-
-                    return false;
-                })
-        };
-
-        setShow(true);
-        const msg: AlertMessageType = { message: '画像をアップロードしています', type: AlertColor.info, open: true };
-        setMsg(msg);
-
-        upload();
-
-    }, [postFileData]);
-
-    const changeUploadFile = async (event: any) => {
-        const { files } = event.target;
-        setPostFileData({
-            ...postFileData,
-            image: files[0],
-        });
-        event.target.value = '';
+            });
+            if (!response.ok) {
+                throw new Error(response.status === 413 ? '画像が大きすぎます' : `画像の変換に失敗しました (${response.status})`);
+            }
+            const result: unknown = await response.json();
+            if (typeof result === 'object' && result !== null && 'result' in result && result.result === 'false') {
+                throw new Error('message' in result && typeof result.message === 'string' ? result.message : '画像の変換に失敗しました');
+            }
+            if (!isPixelMatrix(result)) throw new Error('画像の変換結果が不正です');
+            if (Math.max(result.length, result[0].length) !== maxSize) {
+                throw new Error('指定したサイズに対応していません。サーバーを更新してください');
+            }
+            const strokes: PxlType[] = [];
+            result.forEach((row, r) => row.forEach(([red, green, blue], c) => {
+                if (red === 255 && green === 255 && blue === 255) return;
+                strokes.push({ c, r, color: { r: red, g: green, b: blue, a: 1 }, mode: Mode.DRAW });
+            }));
+            setAllStrokes({ strokes: [...allStrokes.strokes, { pxl: strokes }] });
+            setGrid({ colsCount: result[0].length, rowsCount: result.length });
+            setMsg({ type: AlertColor.success, message: '画像から作成しました', open: true });
+        } catch (error) {
+            setMsg({ type: AlertColor.error, message: error instanceof Error ? error.message : '画像の変換に失敗しました', open: true });
+        } finally {
+            setUploading(false);
+        }
     };
 
     return (
         <>
-            {shouldShow ? <Overlay></Overlay> : null}
-            <FileButton className={`primary w-100 ${params.className}`}
-                name="image"
-                onChange={changeUploadFile} icon={PixelizeIcon}
-            >
-            </FileButton>
+            {uploading && <Overlay />}
+            <FileButton className={`primary w-100 ${className}`} name="image" onChange={changeUploadFile} icon={PixelizeIcon} />
+            <Dialog open={image !== null} onClose={() => setImage(null)} aria-labelledby="image-size-title">
+                <DialogTitle id="image-size-title">画像の変換サイズ</DialogTitle>
+                <DialogContent>
+                    <Typography id="image-size-label">長い辺：{maxSize}マス（縦横比を維持）</Typography>
+                    <Slider aria-labelledby="image-size-label" value={maxSize} min={1} max={MAX_EDIT_GRID_SIZE}
+                        valueLabelDisplay="auto" onChange={(_, value) => setMaxSize(Array.isArray(value) ? value[0] : value)} />
+                    <Typography variant="body2">お絵描きロジックにするには縦・横を30マス以下にしてください。</Typography>
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setImage(null)}>キャンセル</Button>
+                    <Button onClick={upload} variant="contained">変換</Button>
+                </DialogActions>
+            </Dialog>
         </>
     );
 }

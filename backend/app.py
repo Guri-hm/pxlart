@@ -128,8 +128,11 @@ def create_app(test_config=None):
             return failure("画像を選択してください")
         if "." not in image.filename or image.filename.rsplit(".", 1)[1].lower() not in ALLOWED_IMAGE_EXTENSIONS:
             return failure("非対応の拡張子です")
+        max_size = request.form.get("max_size", "30")
+        if len(max_size) > 3 or not max_size.isascii() or not max_size.isdecimal() or not 1 <= int(max_size) <= 100:
+            return failure("画像の変換サイズは1〜100で指定してください")
         try:
-            return jsonify(pixelize_image(image.stream))
+            return jsonify(pixelize_image(image.stream, int(max_size)))
         except ValueError as error:
             return failure(str(error))
 

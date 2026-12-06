@@ -79,7 +79,7 @@ export default function JoyStickArea({ setPan, zoomRatio, setZoomRatio, drawMode
     };
 
     return (
-        <div className={`${styles.joystickArea} ${styles.noPrint}`} role="group" aria-label="盤面の表示操作">
+        <div className={`${styles.joystickArea} ${styles.noPrint} ${isNonogram ? '' : styles.withMenu}`} role="group" aria-label="盤面の表示操作">
             <div className={styles.help}>盤面：横 {grid.colsCount} × 縦 {grid.rowsCount}</div>
             <div className={styles.help}>選択中：{toolNames[drawMode] ?? drawMode}　｜　移動：スティック / 矢印キー</div>
             <div className={styles.controls}>

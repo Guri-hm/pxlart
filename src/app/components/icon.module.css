@@ -4,6 +4,27 @@
     text-align: center;
 }
 
+.quickTools {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.94);
+}
+
+.quickColor {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid #777;
+    border-radius: 50%;
+}
+
 @media screen and (max-width: 768px) {
     .dMd50 {
         width: 50%;

@@ -1,5 +1,6 @@
 
 import { ModeType } from "./modeTypes"
+import { GridCountType } from "./gridTypes"
 export type RowColType = {
     c: number,
     r: number
@@ -14,6 +15,11 @@ export type PxlType = RowColType & {
 export type CurrentStrokeType = PxlType[] | [];
 export type PxlArrayType = {
     pxl: CurrentStrokeType;
+    resize?: {
+        previousStrokes: PxlArrayType;
+        previousGrid: GridCountType;
+        newGrid: GridCountType;
+    };
 }[];
 export type AllStrokesType = {
     strokes: PxlArrayType | [];

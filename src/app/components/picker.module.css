@@ -7,15 +7,17 @@
 }
 
 .picker {
+    position: relative;
     border: lightgray 1px solid;
     border-radius: 10px;
 }
 
 .popover {
-    position: absolute;
-    z-index: 2;
+    position: fixed;
+    z-index: 1301;
     visibility: visible;
-    top: 0;
+    top: 12px;
+    left: 12px;
 }
 
 

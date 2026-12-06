@@ -2,7 +2,7 @@ import cv2
 import numpy as np
 
 
-def pixelize_image(stream):
+def pixelize_image(stream, max_size=30):
     encoded = np.frombuffer(stream.read(), dtype=np.uint8)
     if not encoded.size:
         raise ValueError("画像が空です")
@@ -27,7 +27,7 @@ def pixelize_image(stream):
         pixels, min(8, len(pixels)), None, criteria, 10, cv2.KMEANS_RANDOM_CENTERS
     )
     image = np.uint8(centers)[labels.flatten()].reshape(image.shape)
-    scale = min(30 / width, 30 / height)
+    scale = min(max_size / width, max_size / height)
     image = cv2.resize(
         image, (max(1, round(width * scale)), max(1, round(height * scale))),
         interpolation=cv2.INTER_NEAREST,

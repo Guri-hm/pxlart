@@ -25,6 +25,12 @@
     font-size: 12px;
 }
 
+@media screen and (max-width: 768px) {
+    .withMenu {
+        bottom: 80px;
+    }
+}
+
 @media print {
     .noPrint {
         display: none;

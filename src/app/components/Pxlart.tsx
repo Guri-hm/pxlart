@@ -1,5 +1,5 @@
 "use client";
-import { useState, useRef, useEffect } from 'react';
+import { Dispatch, SetStateAction, useState, useRef, useEffect } from 'react';
 import GridCanvas from '../components/GridCanvas';
 import BgCanvas from '../components/BgCanvas';
 import { InfoArea } from '../components/InfoArea';
@@ -34,7 +34,7 @@ import Box from '@mui/material/Box';
 import BottomNavigation from '@mui/material/BottomNavigation';
 import BottomNavigationAction from '@mui/material/BottomNavigationAction';
 import { Mode, ModeType } from '../components/modeTypes'
-import { ColorType, AllStrokesType, CurrentStrokeType, PxlArrayType } from '../components/strokeTypes'
+import { ColorType, AllStrokesType, CurrentStrokeType, PxlArrayType, PxlType } from '../components/strokeTypes'
 import { GridCountType, defaultPxlSize, CanvasWrapper, MAX_NONOGRAM_GRID_SIZE } from '../components/gridTypes'
 import BinarizationDialog from '../components/BinarizationDialog';
 import ResetDialog from '../components/ResetDialog';
@@ -71,7 +71,7 @@ export default function Pxlart() {
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  const { clearCanvas, getGridForStrokes, drawAllstroke, getCurrentCanvasStrokes, getCsvUrl, getReDrawStoke } = useStrokes();
+  const { clearCanvas, getCtx, getPxlColor, getGridForStrokes, drawAllstroke, getCurrentCanvasStrokes, getCsvUrl, getReDrawStoke } = useStrokes();
   type pickerState = {
     displayColorPicker: boolean;
     color: ColorType;
@@ -105,11 +105,15 @@ export default function Pxlart() {
   const [wrapperSize, setWrapperSize] = useState<CanvasWrapper>();
   const [drawMode, setMode] = useState<ModeType>(Mode.DRAW);
   const [strageStrokes, setStrageStrokes] = usePxlStatus([]);
-  const [allStrokes, setAllStrokes] = useState<AllStrokesType>({ strokes: strageStrokes.length > 0 ? [{ pxl: strageStrokes }] : [] });
+  const [allStrokes, setAllStrokesState] = useState<AllStrokesType>({ strokes: strageStrokes.length > 0 ? [{ pxl: strageStrokes }] : [] });
   // undo したストローク情報を保存
   const [undoStrokes, setUndoStrokes] = useState<AllStrokesType>({
     strokes: []
   });
+  const setAllStrokes: Dispatch<SetStateAction<AllStrokesType>> = (value) => {
+    setAllStrokesState(value);
+    setUndoStrokes({ strokes: [] });
+  };
   const [open, setOpen] = useState(false);
   const { yyyyMMddHHmmss } = Utils();
   const handleOpen = () => setOpen(true);
@@ -129,18 +133,20 @@ export default function Pxlart() {
   // キーボードショートカット: Ctrl+Z → undo / Ctrl+Y or Ctrl+Shift+Z → redo
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return;
-      if (e.key === 'z' && !e.shiftKey) {
+      if ((!e.ctrlKey && !e.metaKey) || e.altKey || document.querySelector('[role="dialog"]')) return;
+      if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
         e.preventDefault();
         undo();
-      } else if (e.key === 'y' || (e.key === 'z' && e.shiftKey)) {
+      } else if ((key === 'y' && !e.shiftKey) || (key === 'z' && e.shiftKey)) {
         e.preventDefault();
         redo();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [allStrokes, undoStrokes]);
+  }, [allStrokes, undoStrokes, pxlSize]);
   useEffect(() => {
     if (strageStrokes.length > 0) {
       setStrageDialogOpen(true);
@@ -284,6 +290,36 @@ export default function Pxlart() {
     setMessage({ type: AlertColor.success, message: "CSVから読み込みました", open: true });
   };
 
+  const scaleArt = (maxSize: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas) {
+      setMessage({ type: AlertColor.error, message: "盤面を取得できません", open: true });
+      return;
+    }
+    const scale = maxSize / Math.max(grid.colsCount, grid.rowsCount);
+    const newGrid = {
+      colsCount: Math.max(1, Math.round(grid.colsCount * scale)),
+      rowsCount: Math.max(1, Math.round(grid.rowsCount * scale)),
+    };
+    if (newGrid.colsCount === grid.colsCount && newGrid.rowsCount === grid.rowsCount) return;
+    const ctx = getCtx(canvas);
+    const pixels: PxlType[] = [];
+    for (let r = 0; r < newGrid.rowsCount; r++) {
+      for (let c = 0; c < newGrid.colsCount; c++) {
+        const source = {
+          c: Math.floor((c + 0.5) * grid.colsCount / newGrid.colsCount),
+          r: Math.floor((r + 0.5) * grid.rowsCount / newGrid.rowsCount),
+        };
+        const color = getPxlColor(ctx, source, pxlSize);
+        if (color.a > 0) pixels.push({ c, r, color, mode: Mode.DRAW });
+      }
+    }
+    setAllStrokes({
+      strokes: [{ pxl: pixels, resize: { previousStrokes: allStrokes.strokes, previousGrid: grid, newGrid } }],
+    });
+    setGrid(newGrid);
+  };
+
   const saveCurrentStrokes = () => {
     const canvasStroke = getCurrentCanvasStrokes(allStrokes);
 
@@ -301,12 +337,7 @@ export default function Pxlart() {
 
   //取り消し
   const undo = () => {
-    // 一度描画をすべてクリア
-    clearCanvas(canvasRef);
-
-    // redo 用に最新のストロークを保存しておく
     if (allStrokes.strokes.length == 0) {
-      //0の場合、redo処理がエラーになるので、ここで返す
       return;
     }
     const lastStroke = allStrokes.strokes.slice(-1)[0];
@@ -315,6 +346,12 @@ export default function Pxlart() {
       strokes: [...nowUndoStrokes, lastStroke]
     });
 
+    if (lastStroke.resize) {
+      setAllStrokesState({ strokes: lastStroke.resize.previousStrokes });
+      setGrid(lastStroke.resize.previousGrid);
+      return;
+    }
+    clearCanvas(canvasRef);
     // すべてのストローク情報から最後の配列を取り除く
     const newAllStrokes: AllStrokesType = {
       strokes: allStrokes.strokes.slice(0, -1)
@@ -323,7 +360,7 @@ export default function Pxlart() {
     drawAllstroke(canvasRef, newAllStrokes, pxlSize);
 
     // 最新のすべてのストローク情報を保存
-    setAllStrokes({ strokes: [...newAllStrokes.strokes] });
+    setAllStrokesState({ strokes: [...newAllStrokes.strokes] });
   };
 
 
@@ -331,18 +368,19 @@ export default function Pxlart() {
 
     if (undoStrokes.strokes.length == 0) return;
 
-    // undo したストローク情報から最新のストロークを復元（描画）させる
-    const lastUndo: AllStrokesType = { strokes: [undoStrokes.strokes.slice(-1)[0]] };
-    drawAllstroke(canvasRef, lastUndo, pxlSize);
+    const lastStroke = undoStrokes.strokes.slice(-1)[0];
 
     // undoStrokes の一番後ろのストロークを削除する
     const newUndoStrokes = undoStrokes.strokes.slice(0, -1);
     setUndoStrokes({ strokes: [...newUndoStrokes] });
 
-    // redo したストロークをすべてのストローク情報に戻す
-    setAllStrokes({
-      strokes: [...allStrokes.strokes, lastUndo.strokes[0]]
-    });
+    if (lastStroke.resize) {
+      setAllStrokesState({ strokes: [lastStroke] });
+      setGrid(lastStroke.resize.newGrid);
+    } else {
+      drawAllstroke(canvasRef, { strokes: [lastStroke] }, pxlSize);
+      setAllStrokesState({ strokes: [...allStrokes.strokes, lastStroke] });
+    }
   };
 
   const load = () => {
@@ -377,7 +415,6 @@ export default function Pxlart() {
     {
       icon: <ModeIcon />, name: 'ペン', action: () => {
         setMode(Mode.DRAW);
-        handleClose;
       }
     },
     {
@@ -527,7 +564,7 @@ export default function Pxlart() {
                       />} label={<Typography className={styles.dMdNone}>テーマ</Typography>} />
                     </div>
                   </Tooltip>
-                  <Sliders grid={grid} setGrid={setGrid} className={styles.iconStyle} />
+                  <Sliders grid={grid} setGrid={setGrid} className={styles.iconStyle} onScale={scaleArt} />
                   <Tooltip arrow title="画像から作成" disableInteractive>
                     <div className={styles.dMd50}>
                       <FormControlLabel className='mx-auto' value="pixelize" control={<UploadButton allStrokes={allStrokes} setAllStrokes={setAllStrokes} setGrid={setGrid} className={styles.iconStyle}></UploadButton>} label={<Typography className={styles.dMdNone}>画像から作成</Typography>} />
@@ -596,10 +633,37 @@ export default function Pxlart() {
                 <PxlArtCanvas canvasRef={canvasRef} grid={grid} drawMode={drawMode} pxlSize={pxlSize} rgba={pickerState.color} setPickerState={setPickerState} setCol={setCol} setRow={setRow} setCanvasPoint={setCanvasPoint} setAllStrokes={setAllStrokes} allStrokes={allStrokes} canvasPoint={canvasPoint} zoomRatio={zoomRatio} setZoomRatio={setZoomRatio} setPxlSize={setPxlSize} wrapperSize={wrapperSize} setTransformOrigin={setTransformOrigin} transformOrigin={transformOrigin} col={col} row={row} />
                 <GridCanvas grid={grid} visible={gridVisible} zoomRatio={zoomRatio} canvasPoint={canvasPoint} pxlSize={pxlSize} transformOrigin={transformOrigin} />
               </div>
+              <div className={styles.quickTools} role="group" aria-label="よく使う操作">
+                <IconButton size="small" aria-label="色を変更" title="色を変更"
+                  onClick={() => setPickerState(previous => ({ ...previous, displayColorPicker: !previous.displayColorPicker }))}>
+                  <ColorLensIcon style={{ color: getHex(pickerState.color) }} />
+                </IconButton>
+                <IconButton size="small" aria-label="ペンに切り替え" title="ペン" aria-pressed={drawMode === Mode.DRAW}
+                  color={drawMode === Mode.DRAW ? 'primary' : 'default'} onClick={() => setMode(Mode.DRAW)}>
+                  <ModeIcon />
+                </IconButton>
+                <IconButton size="small" aria-label="消しゴムに切り替え" title="消しゴム" aria-pressed={drawMode === Mode.ERASE}
+                  color={drawMode === Mode.ERASE ? 'primary' : 'default'} onClick={() => setMode(Mode.ERASE)}>
+                  <EraserIcon colorName={drawMode === Mode.ERASE ? 'primary.main' : undefined} />
+                </IconButton>
+                <IconButton size="small" aria-label="取り消し" title="取り消し (Ctrl+Z)" disabled={allStrokes.strokes.length === 0} onClick={undo}>
+                  <UndoIcon />
+                </IconButton>
+                <IconButton size="small" aria-label="やり直し" title="やり直し (Ctrl+Y / Ctrl+Shift+Z)" disabled={undoStrokes.strokes.length === 0} onClick={redo}>
+                  <RedoIcon />
+                </IconButton>
+                {Array.from(new Set([...colorList].reverse())).slice(0, 3).map((rgba, index) => (
+                  <button key={`${rgba}-${index}`} type="button" className={styles.quickColor} style={{ backgroundColor: rgba }}
+                    aria-label={`色 ${getHex(rgba)}`} title={getHex(rgba)} onClick={() => {
+                      const color = getDictRGBA(rgba);
+                      if (color) setPickerState(previous => ({ ...previous, color }));
+                    }} />
+                ))}
+              </div>
               <Box sx={{ height: '100%', width: 100, transform: 'translateZ(0px)', flexGrow: 1 }} className={styles.dMdNone}>
                 <SpeedDial
                   ariaLabel="SpeedDial controlled open example"
-                  sx={{ position: 'absolute', bottom: { xs: 140, md: 20 }, left: 16 }}
+                  sx={{ position: 'absolute', bottom: 16, left: 16 }}
                   icon={<SpeedDialIcon />}
                   onClose={handleClose}
                   onOpen={handleOpen}
@@ -610,7 +674,7 @@ export default function Pxlart() {
                       key={index}
                       icon={action.icon}
                       tooltipTitle={action.name}
-                      onClick={action.action}
+                      onClick={() => { action.action(); handleClose(); }}
                       tooltipOpen
                       tooltipPlacement='right'
                     />

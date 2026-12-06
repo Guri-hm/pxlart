@@ -10,6 +10,11 @@ import { useState } from 'react';
 import styles from "./slider.module.css";
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Tooltip from '@mui/material/Tooltip';
+import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
 
 const marks = [
     {
@@ -26,6 +31,7 @@ type Props = {
     grid: GridCountType,
     setGrid: any,
     className: string,
+    onScale: (maxSize: number) => void,
 };
 
 type MyState = {
@@ -37,6 +43,8 @@ export default function Sliders(params: Props) {
     const [states, setStates] = useState<MyState>({
         displaySliders: false,
     })
+    const [scaleOpen, setScaleOpen] = useState(false);
+    const [scaleSize, setScaleSize] = useState(30);
 
     const handleChangeWidth = (event: Event, newValue: number | number[]) => {
         newValue = Array.isArray(newValue) ? newValue[0] : newValue;
@@ -80,8 +88,26 @@ export default function Sliders(params: Props) {
                         <span id="height-value">{params.grid.rowsCount}</span>
                     </Typography>
                     <Slider aria-labelledby="height-slider-label" value={params.grid.rowsCount} step={1} marks={marks} min={1} max={MAX_EDIT_GRID_SIZE} valueLabelDisplay="auto" onChange={handleChangeHeight} />
+                    <Button onClick={() => {
+                        setScaleSize(Math.max(params.grid.colsCount, params.grid.rowsCount));
+                        setStates({ displaySliders: false });
+                        setScaleOpen(true);
+                    }}>絵を拡大・縮小</Button>
                 </div>
             </div> : null}
+            <Dialog open={scaleOpen} onClose={() => setScaleOpen(false)} aria-labelledby="scale-grid-title">
+                <DialogTitle id="scale-grid-title">絵のマス数を変更</DialogTitle>
+                <DialogContent>
+                    <Typography id="scale-grid-label">長い辺：{scaleSize}マス（縦横比を維持）</Typography>
+                    <Slider aria-labelledby="scale-grid-label" value={scaleSize} min={1} max={MAX_EDIT_GRID_SIZE}
+                        valueLabelDisplay="auto" onChange={(_, value) => setScaleSize(Array.isArray(value) ? value[0] : value)} />
+                    <Typography variant="body2">縮小すると細部が失われます。取り消しで元に戻せます。</Typography>
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setScaleOpen(false)}>キャンセル</Button>
+                    <Button variant="contained" onClick={() => { params.onScale(scaleSize); setScaleOpen(false); }}>変更する</Button>
+                </DialogActions>
+            </Dialog>
         </ >
     )
 }
