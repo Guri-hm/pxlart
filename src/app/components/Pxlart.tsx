@@ -617,7 +617,7 @@ export default function Pxlart() {
                   ))}
                 </SpeedDial>
               </Box>
-              <JoyStickArea setPan={setPan} zoomRatio={zoomRatio} setZoomRatio={setZoomRatio} drawMode={drawMode} />
+              <JoyStickArea setPan={setPan} zoomRatio={zoomRatio} setZoomRatio={setZoomRatio} drawMode={drawMode} grid={grid} />
             </div>
           </div >
           <LocalStrageDialog open={strageDialogOpen} setOpen={setStrageDialogOpen} mainEvent={loadStrokes} removeStrage={removeLocalStrage}></LocalStrageDialog>

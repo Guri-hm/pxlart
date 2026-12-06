@@ -375,7 +375,7 @@ export default function Nonogram({
                   ))}
                 </SpeedDial>
               </Box>
-              <JoyStickArea setPan={setPan} zoomRatio={zoomRatio} setZoomRatio={setZoomRatio} drawMode={drawMode} isNonogram />
+              <JoyStickArea setPan={setPan} zoomRatio={zoomRatio} setZoomRatio={setZoomRatio} drawMode={drawMode} grid={grid} isNonogram />
             </div>
           </div >
           <div className='d-none print text-center'>

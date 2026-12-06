@@ -38,7 +38,7 @@ export default function CustomTextarea(params: Props) {
                 inputRef={inputRef}
                 error={params.error}
                 inputProps={{ maxLength: 20, pattern: "^[ーぁ-んァ-ン一-龯a-zA-Zａ-ｚＡ-Ｚ0-9]+$" }}
-                fullWidth id="outlined-basic" label={params.label} variant="outlined" helperText={params.error ? inputRef?.current?.validationMessage : params.helperText}
+                fullWidth label={params.label} variant="outlined" helperText={params.error ? inputRef?.current?.validationMessage : params.helperText}
                 onChange={handleInputChange} required defaultValue={params.text} />
         </>
 
