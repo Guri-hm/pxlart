@@ -84,6 +84,7 @@ export default function Nonogram({
   const [allStrokes, setAllStrokes] = useState<AllStrokesType>({ strokes: [{ pxl: strageStrokes.strokes }] });
   const [resultDaialog, setResultDaialog] = useState<ResultType>({ open: false, result: enmStatus.MISS });
   const [transformOrigin, setTransformOrigin] = useState<CursorType>({ x: 0, y: 0 });
+  const [pan, setPan] = useState<CursorType>({ x: 0, y: 0 });
   const [open, setOpen] = useState(false);
   const handleOpen = () => setOpen(true);
   const handleClose = () => setOpen(false);
@@ -169,6 +170,7 @@ export default function Nonogram({
     clearCanvas(canvasRef);
     setAllStrokes({ strokes: [] });
     setZoomRatio(1);
+    setPan({ x: 0, y: 0 });
     setCount(calcTimerFromStrokes(params.strokes))
 
   }
@@ -344,16 +346,18 @@ export default function Nonogram({
               </div>
             </div>
             <div className="pxl-container f-grow-1 p-10-print" ref={divElm} >
-              <ColHintsCanvas grid={grid} zoomRatio={zoomRatio} canvasPoint={canvasPoint} pxlSize={pxlSize} colHints={colHints} transformOrigin={transformOrigin}></ColHintsCanvas>
-              <RowHintsCanvas grid={grid} zoomRatio={zoomRatio} canvasPoint={canvasPoint} pxlSize={pxlSize} rowHints={rowHints} transformOrigin={transformOrigin}></RowHintsCanvas>
-              <BgCanvas grid={grid} zoomRatio={zoomRatio} canvasPoint={canvasPoint} pxlSize={pxlSize} bgColor="white" transformOrigin={transformOrigin} />
-              {/* <AnswerPxlCanvas grid={grid} visible={gridVisible} zoomRatio={zoomRatio} canvasPoint={canvasPoint} pxlSize={pxlSize} /> */}
-              <NonogramCanvas canvasRef={canvasRef} grid={grid} drawMode={drawMode} pxlSize={pxlSize} rgba={rgba} setCol={setCol} setRow={setRow} setCanvasPoint={setCanvasPoint} setAllStrokes={setAllStrokes} allStrokes={allStrokes} canvasPoint={canvasPoint} zoomRatio={zoomRatio} setZoomRatio={setZoomRatio} setPxlSize={setPxlSize} wrapperSize={wrapperSize} count={count} nonogramStrokes={params} setColHints={setColHints} setCount={setCount} setRowHints={setRowHints} setResultDaialog={setResultDaialog} setTransformOrigin={setTransformOrigin} transformOrigin={transformOrigin} setPickerState={setPickerState} />
-              <GridCanvas grid={grid} visible={gridVisible} zoomRatio={zoomRatio} canvasPoint={canvasPoint} pxlSize={pxlSize} transformOrigin={transformOrigin} />
+              <div className="board-layer" style={{ transform: `translate(${pan.x}px, ${pan.y}px)` }}>
+                <ColHintsCanvas grid={grid} zoomRatio={zoomRatio} canvasPoint={canvasPoint} pxlSize={pxlSize} colHints={colHints} transformOrigin={transformOrigin}></ColHintsCanvas>
+                <RowHintsCanvas grid={grid} zoomRatio={zoomRatio} canvasPoint={canvasPoint} pxlSize={pxlSize} rowHints={rowHints} transformOrigin={transformOrigin}></RowHintsCanvas>
+                <BgCanvas grid={grid} zoomRatio={zoomRatio} canvasPoint={canvasPoint} pxlSize={pxlSize} bgColor="white" transformOrigin={transformOrigin} />
+                {/* <AnswerPxlCanvas grid={grid} visible={gridVisible} zoomRatio={zoomRatio} canvasPoint={canvasPoint} pxlSize={pxlSize} /> */}
+                <NonogramCanvas canvasRef={canvasRef} grid={grid} drawMode={drawMode} pxlSize={pxlSize} rgba={rgba} setCol={setCol} setRow={setRow} setCanvasPoint={setCanvasPoint} setAllStrokes={setAllStrokes} allStrokes={allStrokes} canvasPoint={canvasPoint} zoomRatio={zoomRatio} setZoomRatio={setZoomRatio} setPxlSize={setPxlSize} wrapperSize={wrapperSize} count={count} nonogramStrokes={params} setColHints={setColHints} setCount={setCount} setRowHints={setRowHints} setResultDaialog={setResultDaialog} setTransformOrigin={setTransformOrigin} transformOrigin={transformOrigin} setPickerState={setPickerState} />
+                <GridCanvas grid={grid} visible={gridVisible} zoomRatio={zoomRatio} canvasPoint={canvasPoint} pxlSize={pxlSize} transformOrigin={transformOrigin} />
+              </div>
               <Box sx={{ height: '100%', width: 100, transform: 'translateZ(0px)', flexGrow: 1 }} className={`${styles.dMdNone} events-none no-print`}>
                 <SpeedDial
                   ariaLabel="SpeedDial controlled open example"
-                  sx={{ position: 'absolute', bottom: 20, left: 16 }}
+                  sx={{ position: 'absolute', bottom: { xs: 140, md: 20 }, left: 16 }}
                   icon={<SpeedDialIcon />}
                   onClose={handleClose}
                   onOpen={handleOpen}
@@ -371,7 +375,7 @@ export default function Nonogram({
                   ))}
                 </SpeedDial>
               </Box>
-              <JoyStickArea canvasPoint={canvasPoint} setCanvasPoint={setCanvasPoint} transformOrigin={transformOrigin} setTransformOrigin={setTransformOrigin} zoomRatio={zoomRatio} setZoomRatio={setZoomRatio} winWidth={winWidth}></JoyStickArea>
+              <JoyStickArea setPan={setPan} zoomRatio={zoomRatio} setZoomRatio={setZoomRatio} drawMode={drawMode} isNonogram />
             </div>
           </div >
           <div className='d-none print text-center'>

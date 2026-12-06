@@ -1,5 +1,7 @@
 
 export const defaultPxlSize = 25;    // 表示倍率
+export const MAX_EDIT_GRID_SIZE = 100;
+export const MAX_NONOGRAM_GRID_SIZE = 30;
 export type CanvasWrapper = {
     width: number,
     height: number

@@ -11,9 +11,10 @@ export async function generateStaticParams() {
     const response = await fetch(url, { cache: 'no-store' })
     if (!response.ok) throw new Error('fetch failed')
     const nonograms = await response.json()
-    if (!Array.isArray(nonograms) || nonograms.length === 0) return base
+    if (!Array.isArray(nonograms)) throw new Error('invalid nonogram list')
     return [...base, ...nonograms.map((n: any) => ({ slug: n.uuid }))]
-  } catch {
+  } catch (error) {
+    console.error('ノノグラム一覧をビルド時に取得できませんでした', error)
     return base
   }
 }

@@ -112,7 +112,6 @@ export default function BinarizationDialog(params: DialogProps) {
 
     const handleClick = () => {
 
-        setShow(true)
         if (title.length == 0) {
             const msg: AlertMessageType = { message: 'タイトルを入力してください', type: AlertColor.error, open: true };
             setMsg(msg);
@@ -131,7 +130,7 @@ export default function BinarizationDialog(params: DialogProps) {
 
         const registStrokes = (data: NonogramAnswerType) => {
 
-            if (data.strokes.length == 0 || data.threshold == 0) {
+            if (data.strokes.length == 0) {
                 const msg: AlertMessageType = { message: '答えがありません', type: AlertColor.error, open: true };
                 setMsg(msg);
                 return;
@@ -152,6 +151,7 @@ export default function BinarizationDialog(params: DialogProps) {
                 }
             };
 
+            setShow(true);
             fetch(`${process.env.NEXT_PUBLIC_API_BASE}/app/pxlart/regist`, {
                 method: 'POST',
                 headers: {

@@ -15,7 +15,7 @@ export default function Zoom(params: Props) {
         let newRatio = params.zoomRatio + value
 
         // 拡大率は0.1～5まで
-        if (newRatio < 0) {
+        if (newRatio < 0.1) {
             newRatio = 0.1
         } else if (newRatio > 5) {
             newRatio = 5
@@ -27,12 +27,12 @@ export default function Zoom(params: Props) {
     }
     return (
         <div className={styles.zoomButtons}>
-            <IconButton aria-label="zoomin" size="small" className={styles.zoomIcon} onClick={() => {
+            <IconButton aria-label="拡大" title="拡大" size="small" className={styles.zoomIcon} onClick={() => {
                 handleZoom(0.1)
             }}>
                 <ZoomInIcon />
             </IconButton>
-            <IconButton aria-label="zoomout" size="small" className={styles.zoomIcon} onClick={() => {
+            <IconButton aria-label="縮小" title="縮小" size="small" className={styles.zoomIcon} onClick={() => {
                 handleZoom(-0.1)
             }}>
                 <ZoomOutIcon />

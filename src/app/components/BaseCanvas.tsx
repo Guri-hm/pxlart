@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useContext, useRef } from "react";
 import { RefObject } from "react"
 import { offsetPosition, coordinate, getColRowInfo, getPxlInfo, Corner, ColRow, getStartCornerType, getCornerCoordinate, getEndCornerType } from "./GetPositionInfo";
 import { ColorType, PxlType, CurrentStrokeType, AllStrokesType } from './strokeTypes';
@@ -6,6 +6,8 @@ import useStrokes, { NaNColor } from "../hooks/useStrokes";
 import { ModeType, Mode } from "./modeTypes";
 import { GridCountType } from "./gridTypes";
 import Utils from "../utils/utils";
+import { MsgContext } from "../context/MsgContext";
+import { AlertColor } from "./alertTypes";
 
 
 type MouseOrTouchEventHandler<T = Element> = React.EventHandler<
@@ -37,10 +39,12 @@ type pickerState = {
 export default function BaseCanvas(params: Props) {
 
   const { objectEquals } = Utils();
+  const { setMsg } = useContext(MsgContext);
   const { getCtx, createInterpolatedPosition, fillPxl, fillPxls, drawAllstroke, getPxlColor, clearCanvas, uniqueStrokes, getSelectAreaStrokes, getCurrentCanvasStrokes, getMovedStrokes } = useStrokes();
   // 現在（今描いている）ストロークの座標情報を保存
   const [currentStroke, setCurrentStroke] = useState<CurrentStrokeType>([]);
   const [isDrawing, setIsDrawing] = useState<boolean>(false);
+  const filling = useRef(false);
   const [startCR, setStartCR] = useState<ColRow>({
     col: 0,
     row: 0
@@ -114,6 +118,7 @@ export default function BaseCanvas(params: Props) {
   };
 
   const drawStart: MouseOrTouchEventHandler = async (e) => {
+    if (filling.current) return;
 
     const down = async (coordinate: coordinate) => {
 
@@ -150,9 +155,20 @@ export default function BaseCanvas(params: Props) {
 
       switch (params.drawMode) {
         case Mode.FILL:
-          const strokes = await fillPxls(ctx, params.rgba, pxl, params.pxlSize, params.grid, 5000);
-          setCurrentStroke(strokes);
-
+          filling.current = true;
+          try {
+            const result = await fillPxls(ctx, params.rgba, pxl, params.pxlSize, params.grid, 5000);
+            if (result.strokes.length > 0) {
+              params.setAllStrokes((previous: AllStrokesType) => ({
+                strokes: [...previous.strokes, { pxl: result.strokes }]
+              }));
+            }
+            if (result.timedOut) {
+              setMsg({ type: AlertColor.warning, message: "塗りつぶしが時間切れになりました。一部だけ塗られています。", open: true });
+            }
+          } finally {
+            filling.current = false;
+          }
           break;
         default:
           fillPxl(ctx, pxl, params.pxlSize);
@@ -170,6 +186,7 @@ export default function BaseCanvas(params: Props) {
 
   // 描画中
   const drawMove: MouseOrTouchEventHandler = (e) => {
+    if (filling.current) return;
 
     const moveCursor = (e: React.MouseEvent | React.TouchEvent, pxlSize: number, setCanvasPoint: any, setCol: any, setRow: any) => {
 
@@ -338,6 +355,8 @@ export default function BaseCanvas(params: Props) {
       setIsDrawing(false);
 
       switch (params.drawMode) {
+        case Mode.FILL:
+          return;
         case Mode.MOVE:
 
           if (!params.canvasRef) return;
@@ -392,7 +411,7 @@ export default function BaseCanvas(params: Props) {
     params.zoomRatio += (0.1 * temp);
 
     // 拡大率は0.1～5まで
-    if (params.zoomRatio < 0) {
+    if (params.zoomRatio < 0.1) {
       params.zoomRatio = 0.1
     } else if (params.zoomRatio > 5) {
       params.zoomRatio = 5

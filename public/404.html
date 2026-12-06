@@ -9,10 +9,10 @@
       // /nonogram/<uuid> へのアクセスは、ビルド後に追加されたUUIDで静的ファイルが存在しない場合がある。
       // UUIDを sessionStorage に保存し、必ず静的ファイルが存在する __placeholder__ ページへリダイレクトする。
       // NonogramClient が sessionStorage からUUIDを読み取りAPIでデータを取得する。
-      var nonogramMatch = l.pathname.match(/^\/nonogram\/([^\/]+)\/?$/);
-      if (nonogramMatch && nonogramMatch[1] !== '__placeholder__') {
-        sessionStorage.setItem('nonogram_redirect_uuid', nonogramMatch[1]);
-        l.replace(l.origin + '/nonogram/__placeholder__/');
+      var nonogramMatch = l.pathname.match(/^(.*?)\/nonogram\/([^\/]+)\/?$/);
+      if (nonogramMatch && nonogramMatch[2] !== '__placeholder__') {
+        sessionStorage.setItem('nonogram_redirect_uuid', nonogramMatch[2]);
+        l.replace(l.origin + nonogramMatch[1] + '/nonogram/__placeholder__/');
         return;
       }
 

@@ -45,6 +45,17 @@ input[type="color"]::-moz-color-swatch {
     /* margin: 20px; */
 }
 
+.board-layer {
+    position: absolute;
+    inset: 0;
+}
+
+@media print {
+    .board-layer {
+        transform: none !important;
+    }
+}
+
 .pxl-container canvas {
     padding: 0;
     margin: auto;

@@ -35,7 +35,7 @@ import BottomNavigation from '@mui/material/BottomNavigation';
 import BottomNavigationAction from '@mui/material/BottomNavigationAction';
 import { Mode, ModeType } from '../components/modeTypes'
 import { ColorType, AllStrokesType, CurrentStrokeType, PxlArrayType } from '../components/strokeTypes'
-import { GridCountType, defaultPxlSize, CanvasWrapper } from '../components/gridTypes'
+import { GridCountType, defaultPxlSize, CanvasWrapper, MAX_NONOGRAM_GRID_SIZE } from '../components/gridTypes'
 import BinarizationDialog from '../components/BinarizationDialog';
 import ResetDialog from '../components/ResetDialog';
 import { createTheme, ThemeProvider } from '@mui/material/styles';
@@ -90,6 +90,7 @@ export default function Pxlart() {
   const [infoVisible, setInfoVisible] = useState<boolean>(false);
   const [zoomRatio, setZoomRatio] = useState<number>(1);
   const [transformOrigin, setTransformOrigin] = useState<CursorType>({ x: 0, y: 0 });
+  const [pan, setPan] = useState<CursorType>({ x: 0, y: 0 });
   const [canvasPoint, setCanvasPoint] = useState<coordinate>({ offsetX: 0, offsetY: 0 });
   const [col, setCol] = useState<number>(0);
   const [row, setRow] = useState<number>(0);
@@ -225,6 +226,7 @@ export default function Pxlart() {
     setAllStrokes({ strokes: [] });
     setGrid({ colsCount: 20, rowsCount: 20 });
     setZoomRatio(1);
+    setPan({ x: 0, y: 0 });
   }
 
   const divElm = useRef<HTMLDivElement>(null)
@@ -247,6 +249,10 @@ export default function Pxlart() {
     setPickerState({ ...pickerState, color: rgba });
   };
   const InitializeBinalizationDialog = () => {
+    if (grid.rowsCount > MAX_NONOGRAM_GRID_SIZE || grid.colsCount > MAX_NONOGRAM_GRID_SIZE) {
+      setMessage({ type: AlertColor.warning, message: `お絵描きロジックは縦・横ともに${MAX_NONOGRAM_GRID_SIZE}マス以下です。サイズを変更してください。`, open: true });
+      return;
+    }
     setOpenBinarization(true);
   };
   const InitializeGrayscaleDialog = () => {
@@ -585,13 +591,15 @@ export default function Pxlart() {
             </div>
             <div className="pxl-container f-grow-1" ref={divElm} >
 
-              <BgCanvas grid={grid} zoomRatio={zoomRatio} canvasPoint={canvasPoint} pxlSize={pxlSize} bgColor="" transformOrigin={transformOrigin} />
-              <PxlArtCanvas canvasRef={canvasRef} grid={grid} drawMode={drawMode} pxlSize={pxlSize} rgba={pickerState.color} setPickerState={setPickerState} setCol={setCol} setRow={setRow} setCanvasPoint={setCanvasPoint} setAllStrokes={setAllStrokes} allStrokes={allStrokes} canvasPoint={canvasPoint} zoomRatio={zoomRatio} setZoomRatio={setZoomRatio} setPxlSize={setPxlSize} wrapperSize={wrapperSize} setTransformOrigin={setTransformOrigin} transformOrigin={transformOrigin} col={col} row={row} />
-              <GridCanvas grid={grid} visible={gridVisible} zoomRatio={zoomRatio} canvasPoint={canvasPoint} pxlSize={pxlSize} transformOrigin={transformOrigin} />
+              <div className="board-layer" style={{ transform: `translate(${pan.x}px, ${pan.y}px)` }}>
+                <BgCanvas grid={grid} zoomRatio={zoomRatio} canvasPoint={canvasPoint} pxlSize={pxlSize} bgColor="" transformOrigin={transformOrigin} />
+                <PxlArtCanvas canvasRef={canvasRef} grid={grid} drawMode={drawMode} pxlSize={pxlSize} rgba={pickerState.color} setPickerState={setPickerState} setCol={setCol} setRow={setRow} setCanvasPoint={setCanvasPoint} setAllStrokes={setAllStrokes} allStrokes={allStrokes} canvasPoint={canvasPoint} zoomRatio={zoomRatio} setZoomRatio={setZoomRatio} setPxlSize={setPxlSize} wrapperSize={wrapperSize} setTransformOrigin={setTransformOrigin} transformOrigin={transformOrigin} col={col} row={row} />
+                <GridCanvas grid={grid} visible={gridVisible} zoomRatio={zoomRatio} canvasPoint={canvasPoint} pxlSize={pxlSize} transformOrigin={transformOrigin} />
+              </div>
               <Box sx={{ height: '100%', width: 100, transform: 'translateZ(0px)', flexGrow: 1 }} className={styles.dMdNone}>
                 <SpeedDial
                   ariaLabel="SpeedDial controlled open example"
-                  sx={{ position: 'absolute', bottom: 20, left: 16 }}
+                  sx={{ position: 'absolute', bottom: { xs: 140, md: 20 }, left: 16 }}
                   icon={<SpeedDialIcon />}
                   onClose={handleClose}
                   onOpen={handleOpen}
@@ -609,7 +617,7 @@ export default function Pxlart() {
                   ))}
                 </SpeedDial>
               </Box>
-              <JoyStickArea canvasPoint={canvasPoint} setCanvasPoint={setCanvasPoint} transformOrigin={transformOrigin} setTransformOrigin={setTransformOrigin} zoomRatio={zoomRatio} setZoomRatio={setZoomRatio} winWidth={winWidth}></JoyStickArea>
+              <JoyStickArea setPan={setPan} zoomRatio={zoomRatio} setZoomRatio={setZoomRatio} drawMode={drawMode} />
             </div>
           </div >
           <LocalStrageDialog open={strageDialogOpen} setOpen={setStrageDialogOpen} mainEvent={loadStrokes} removeStrage={removeLocalStrage}></LocalStrageDialog>

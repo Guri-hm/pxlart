@@ -415,7 +415,7 @@ export default function useStrokes() {
         return new Promise(resolve => setTimeout(resolve, ms));
     }
 
-    const fillPxls = async (ctx: CanvasRenderingContext2D, paintColor: ColorType, pxl: PxlType, pxlSize: number, grid: GridCountType, timeoutMs: number): Promise<PxlType[]> => {
+    const fillPxls = async (ctx: CanvasRenderingContext2D, paintColor: ColorType, pxl: PxlType, pxlSize: number, grid: GridCountType, timeoutMs: number): Promise<{ strokes: PxlType[], timedOut: boolean }> => {
 
         const pushVerticallyAdjoiningPxl = (ctx: CanvasRenderingContext2D, paintColor: ColorType, basePxl: PxlType, pxlSize: number, grid: GridCountType, startPointColor: ColorType, buffer: PxlType[]) => {
 
@@ -474,7 +474,7 @@ export default function useStrokes() {
         //塗り始めの場所の色と塗る色が一致する場合は処理しない
         if (objectEquals(paintColor, startPointColor)) {
             // console.log(`処理しない`)
-            return [];
+            return { strokes: [], timedOut: false };
         }
 
         const startTime = Date.now();
@@ -517,8 +517,7 @@ export default function useStrokes() {
                 loopCounter++;
                 if (loopCounter % 100 === 0) { // 100ループごとにチェック
                     if (Date.now() - startTime >= timeoutMs) {
-                        console.log(`タイムアウト: ${timeoutMs} ミリ秒`);
-                        return strokes;
+                        return { strokes, timedOut: true };
                     }
                     await timeout(0); // 他のタスクが実行されるようにする
                 }
@@ -554,14 +553,13 @@ export default function useStrokes() {
                 loopCounter++;
                 if (loopCounter % 100 === 0) { // 100ループごとにチェック
                     if (Date.now() - startTime >= timeoutMs) {
-                        console.log(`タイムアウト: ${timeoutMs} ミリ秒`);
-                        return strokes;
+                        return { strokes, timedOut: true };
                     }
                     await timeout(0); // 他のタスクが実行されるようにする
                 }
             }
         }
-        return strokes;
+        return { strokes, timedOut: false };
     };
 
     const drawAllstroke = (canvasRef: RefObject<HTMLCanvasElement> | HTMLCanvasElement, allStrokes: AllStrokesType, pxlSize: number) => {

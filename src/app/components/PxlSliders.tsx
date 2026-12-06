@@ -5,7 +5,7 @@ import Slider from '@mui/material/Slider';
 import React from 'react'
 import IconButton from '@mui/material/IconButton';
 import ResizeGridIcon from './ResizeGridIcon';
-import { GridCountType } from './gridTypes';
+import { GridCountType, MAX_EDIT_GRID_SIZE } from './gridTypes';
 import { useState } from 'react';
 import styles from "./slider.module.css";
 import FormControlLabel from '@mui/material/FormControlLabel';
@@ -17,8 +17,8 @@ const marks = [
         label: '×1',
     },
     {
-        value: 30,
-        label: '×30',
+        value: MAX_EDIT_GRID_SIZE,
+        label: `×${MAX_EDIT_GRID_SIZE}`,
     },
 ];
 
@@ -62,7 +62,7 @@ export default function Sliders(params: Props) {
         <>
             <Tooltip arrow title="サイズ変更" disableInteractive>
                 <div className={styles.dMd50}>
-                    <FormControlLabel className='mx-auto' value="resize" control={<IconButton aria-label="delete" onClick={handleClick} className={params.className}>
+                    <FormControlLabel className='mx-auto' value="resize" control={<IconButton aria-label="サイズ変更" onClick={handleClick} className={params.className}>
                         <ResizeGridIcon />
                     </IconButton>} label={<Typography className={styles.dMdNone}>サイズ変更</Typography>} />
                 </div>
@@ -74,12 +74,12 @@ export default function Sliders(params: Props) {
                         横
                         <span id="width-value">{params.grid.colsCount}</span>
                     </Typography>
-                    <Slider value={params.grid.colsCount} defaultValue={5} step={1} marks={marks} min={1} max={30} valueLabelDisplay="auto" onChange={handleChangeWidth} />
+                    <Slider aria-labelledby="width-slider-label" value={params.grid.colsCount} step={1} marks={marks} min={1} max={MAX_EDIT_GRID_SIZE} valueLabelDisplay="auto" onChange={handleChangeWidth} />
                     <Typography id="height-slider-label" gutterBottom>
                         縦
                         <span id="height-value">{params.grid.rowsCount}</span>
                     </Typography>
-                    <Slider value={params.grid.rowsCount} defaultValue={5} step={1} marks={marks} min={1} max={30} valueLabelDisplay="auto" onChange={handleChangeHeight} />
+                    <Slider aria-labelledby="height-slider-label" value={params.grid.rowsCount} step={1} marks={marks} min={1} max={MAX_EDIT_GRID_SIZE} valueLabelDisplay="auto" onChange={handleChangeHeight} />
                 </div>
             </div> : null}
         </ >
