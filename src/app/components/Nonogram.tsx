@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from 'react';
+import { Dispatch, SetStateAction, useState, useRef, useEffect, useMemo } from 'react';
 import NonogramCanvas from '../components/NonogramCanvas';
 import GridCanvas from '../components/GridCanvas';
 import ColHintsCanvas from '../components/ColHintsCanvas';
@@ -14,6 +14,9 @@ import { AlertColor, AlertMessageType } from '../components/alertTypes';
 import { CustomizedSnackbars } from '../components/CustomizedSnackbars';
 import useWindowSize from '../hooks/useWindowSize';
 import IconButton from '@mui/material/IconButton';
+import UndoIcon from '@mui/icons-material/Undo';
+import RedoIcon from '@mui/icons-material/Redo';
+import ColorLensIcon from '@mui/icons-material/ColorLens';
 import ModeIcon from '@mui/icons-material/Mode';
 import InfoIcon from '@mui/icons-material/Info';
 import RestartAltSharpIcon from '@mui/icons-material/RestartAltSharp';
@@ -22,16 +25,21 @@ import Checkbox from '@mui/material/Checkbox';
 import Radio from '@mui/material/Radio';
 import Card from '@mui/material/Card';
 import Box from '@mui/material/Box';
+import Alert from '@mui/material/Alert';
+import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
 import { Mode, ModeType } from '../components/modeTypes'
-import { ColorType, AllStrokesType, NonogramAnswerType, PxlType } from '../components/strokeTypes'
+import { ColorType, AllStrokesType, NonogramAnswerType, StorokesStrageType, NonogramSettings } from '../components/strokeTypes'
 import { GridCountType, defaultPxlSize, CanvasWrapper } from '../components/gridTypes'
 import { HintType } from '../components/HintTypes'
 import ClearIcon from '@mui/icons-material/Clear';
 import ResetDialog from '../components/ResetDialog'
 import { createTheme, ThemeProvider } from '@mui/material/styles';
 import { Timer, calcTimerFromStrokes } from './Timer';
-import { useNonogramStatus, removeLocalStrage } from './useNonogramStatus';
-import { LocalStrageDialog } from '../components/LocalStrageDialog';
+import { readNonogramStatus, saveNonogramStatus, removeNonogramStatus, markNonogramCompleted } from './useNonogramStatus';
 import { coordinate } from './GetPositionInfo';
 import useStrokes, { blackColor } from '@/app/hooks/useStrokes';
 import { ResultType, enmStatus } from "./NonogramResultType"
@@ -71,18 +79,30 @@ export default function Nonogram({
   const [grid, setGrid] = useState<GridCountType>({ rowsCount: 5, colsCount: 5 });
   const [pxlSize, setPxlSize] = useState<number>(defaultPxlSize);
   const [openReset, setOpenReset] = useState(false)
-  const [strageDialogOpen, setStrageDialogOpen] = useState(false)
+  const [storageReady, setStorageReady] = useState(false);
+  const [storageAvailable, setStorageAvailable] = useState(true);
+  const [storageReadFailed, setStorageReadFailed] = useState(false);
+  const [savedProgress, setSavedProgress] = useState<StorokesStrageType | null>(null);
+  const [settings, setSettings] = useState<NonogramSettings>({ timeLimit: true, autoCheck: true });
+  const [started, setStarted] = useState(false);
+  const [hasPlayed, setHasPlayed] = useState(false);
   const [message, setMessage] = useState<AlertMessageType>({ type: AlertColor.info, message: "", open: false });
   const [wrapperSize, setWrapperSize] = useState<CanvasWrapper>();
   const [colHints, setColHints] = useState<HintType[]>([]);
   const [rowHints, setRowHints] = useState<HintType[]>([]);
   const [drawMode, setMode] = useState<ModeType>(Mode.DRAW);
-  const [strageStrokes, setStrageStrokes] = useNonogramStatus({
-    strokes: [], uuid: params.uuid, count: 300
-  });
-  const [count, setCount] = useState(strageStrokes.count)
-  const [allStrokes, setAllStrokes] = useState<AllStrokesType>({ strokes: [{ pxl: strageStrokes.strokes }] });
+  const [count, setCount] = useState(() => calcTimerFromStrokes(params.strokes));
+  const [allStrokes, setAllStrokesState] = useState<AllStrokesType>({ strokes: [] });
+  const [redoStrokes, setRedoStrokes] = useState<AllStrokesType>({ strokes: [] });
+  const [historyBase, setHistoryBase] = useState(0);
+  const setAllStrokes: Dispatch<SetStateAction<AllStrokesType>> = (value) => {
+    setAllStrokesState(value);
+    setRedoStrokes({ strokes: [] });
+    setHasPlayed(true);
+  };
+  const currentStrokes = useMemo(() => getCurrentCanvasStrokes(allStrokes), [allStrokes]);
   const [resultDaialog, setResultDaialog] = useState<ResultType>({ open: false, result: enmStatus.MISS });
+  const recordedCompletion = useRef(false);
   const [transformOrigin, setTransformOrigin] = useState<CursorType>({ x: 0, y: 0 });
   const [pan, setPan] = useState<CursorType>({ x: 0, y: 0 });
   const [open, setOpen] = useState(false);
@@ -109,44 +129,130 @@ export default function Nonogram({
     };
   }, []);
   useEffect(() => {
-
-    setGrid(getGridForStrokes(getBinarizedStrokes(params.strokes, params.threshold)))
-
-    //測定開始
-    if (strageStrokes.count > 0) {
-      setCount(calcTimerFromStrokes(params.strokes))
+    setGrid(getGridForStrokes(getBinarizedStrokes(params.strokes, params.threshold)));
+    try {
+      if (!params.uuid) throw new Error('問題 ID がありません');
+      const saved = readNonogramStatus(params.uuid);
+      if (saved && saved.strokes.length > 0) {
+        setSavedProgress(saved);
+        setCount(saved.count);
+      }
+    } catch (error) {
+      console.error('途中経過を読み込めませんでした', error);
+      setStorageAvailable(false);
+      setStorageReadFailed(true);
+      setMessage({ type: AlertColor.error, message: '保存データを読み込めません。自動保存は停止しています。', open: true });
+    } finally {
+      setStorageReady(true);
     }
   }, []);
 
+  const persistProgress = () => {
+    try {
+      saveNonogramStatus({ strokes: currentStrokes, uuid: params.uuid, count, settings });
+      setStorageAvailable(true);
+      return true;
+    } catch (error) {
+      console.error('途中経過を保存できませんでした', error);
+      setStorageAvailable(false);
+      setMessage({ type: AlertColor.error, message: '途中経過を保存できません。ブラウザの保存容量や設定を確認してください。', open: true });
+      return false;
+    }
+  };
+
   useEffect(() => {
+    if (!storageReady || !storageAvailable || !started || savedProgress || resultDaialog.open || (settings.timeLimit && count <= 0) ||
+      (!hasPlayed && allStrokes.strokes.length === 0)) return;
+    persistProgress();
+  }, [storageReady, storageAvailable, started, savedProgress, resultDaialog.open, count, allStrokes, hasPlayed, settings]);
 
-    if (strageStrokes.strokes.length == 0) {
-      return
+  useEffect(() => {
+    if (!resultDaialog.open || resultDaialog.result !== enmStatus.SUCCESS || recordedCompletion.current) return;
+    recordedCompletion.current = true;
+    try {
+      if (!params.uuid) throw new Error('問題 ID がありません');
+      markNonogramCompleted(params.uuid);
+    } catch (error) {
+      console.error('クリア状態を保存できませんでした', error);
+      setMessage({ type: AlertColor.error, message: 'クリア状態を保存できませんでした。', open: true });
     }
-    if (strageStrokes.uuid != params.uuid) {
-      return
-    }
-    //お絵描きロジック
-    setStrageDialogOpen(true);
-
-  }, [strageStrokes]);
+  }, [resultDaialog.open, resultDaialog.result, params.uuid]);
 
   const loadNonogramStatus = () => {
-    setAllStrokes({ strokes: [{ pxl: strageStrokes.strokes }] });
-    setCount(strageStrokes.count);
-    drawAllstroke(canvasRef, { strokes: [{ pxl: strageStrokes.strokes }] }, pxlSize);
-    setMessage({ type: AlertColor.success, message: "一時保存から読み込みしました", open: true })
-
+    if (!savedProgress) return;
+    const restored = { strokes: [{ pxl: savedProgress.strokes }] };
+    setAllStrokes(restored);
+    setHistoryBase(1);
+    setHasPlayed(true);
+    setCount(savedProgress.count);
+    setSettings(savedProgress.settings ?? { timeLimit: true, autoCheck: true });
+    clearCanvas(canvasRef);
+    drawAllstroke(canvasRef, restored, pxlSize);
+    setSavedProgress(null);
+    setStarted(true);
+    setMessage({ type: AlertColor.success, message: "途中経過を復元しました", open: true });
   };
 
-  const saveNonogramStatus = () => {
-    const canvasStroke = getCurrentCanvasStrokes(allStrokes);
-
-    setStrageStrokes({
-      strokes: canvasStroke, uuid: params.uuid, count: count
-    })
-    setMessage({ type: AlertColor.success, message: "一時保存しました", open: true })
+  const startFresh = () => {
+    try {
+      if (!params.uuid) throw new Error('問題 ID がありません');
+      removeNonogramStatus(params.uuid);
+      setSavedProgress(null);
+      setCount(calcTimerFromStrokes(params.strokes));
+    } catch (error) {
+      console.error('途中経過を削除できませんでした', error);
+      setMessage({ type: AlertColor.error, message: '保存データを削除できません。復元して続けてください。', open: true });
+    }
   };
+
+  const saveCurrentProgress = () => {
+    if (!storageReady || !started || savedProgress) return;
+    if (storageReadFailed) {
+      setMessage({ type: AlertColor.error, message: '保存データを確認できないため保存できません。ページを再読み込みしてください。', open: true });
+      return;
+    }
+    if (persistProgress()) {
+      setHasPlayed(true);
+      setMessage({ type: AlertColor.success, message: "途中経過を保存しました", open: true });
+    }
+  };
+
+  const undo = () => {
+    if (allStrokes.strokes.length <= historyBase || resultDaialog.open) return;
+    const operation = allStrokes.strokes[allStrokes.strokes.length - 1];
+    const previous = { strokes: allStrokes.strokes.slice(0, -1) };
+    setAllStrokesState(previous);
+    setRedoStrokes({ strokes: [...redoStrokes.strokes, operation] });
+    clearCanvas(canvasRef);
+    drawAllstroke(canvasRef, previous, pxlSize);
+  };
+
+  const redo = () => {
+    if (redoStrokes.strokes.length === 0 || resultDaialog.open) return;
+    const operation = redoStrokes.strokes[redoStrokes.strokes.length - 1];
+    const next = { strokes: [...allStrokes.strokes, operation] };
+    setAllStrokesState(next);
+    setRedoStrokes({ strokes: redoStrokes.strokes.slice(0, -1) });
+    clearCanvas(canvasRef);
+    drawAllstroke(canvasRef, next, pxlSize);
+  };
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((!event.ctrlKey && !event.metaKey) || event.altKey || document.querySelector('[role="dialog"]')) return;
+      if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+      const key = event.key.toLowerCase();
+      if (key === 'z' && !event.shiftKey) {
+        event.preventDefault();
+        undo();
+      } else if ((key === 'y' && !event.shiftKey) || (key === 'z' && event.shiftKey)) {
+        event.preventDefault();
+        redo();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [allStrokes, redoStrokes, historyBase, pxlSize, resultDaialog.open]);
 
   const handleModeChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     setMode(event.target.value);
@@ -169,6 +275,8 @@ export default function Nonogram({
   const resetStrokes = () => {
     clearCanvas(canvasRef);
     setAllStrokes({ strokes: [] });
+    setHistoryBase(0);
+    setHasPlayed(true);
     setZoomRatio(1);
     setPan({ x: 0, y: 0 });
     setCount(calcTimerFromStrokes(params.strokes))
@@ -227,13 +335,11 @@ export default function Nonogram({
     {
       icon: <ClearIcon />, name: '×マーク', action: () => {
         setMode(Mode.MARK);
-        handleClose;
       }
     },
     {
       icon: <ModeIcon />, name: 'ペン', action: () => {
         setMode(Mode.DRAW);
-        handleClose;
       }
     },
     {
@@ -255,7 +361,9 @@ export default function Nonogram({
     <>
       <MsgProvider msg={message} setMsg={setMessage}>
         <ThemeProvider theme={theme}>
-          <Timer visible={infoVisible} setVisible={setInfoVisible} setResultDaialog={setResultDaialog} seconds={count} setSeconds={setCount} />
+          <Timer visible={infoVisible && settings.timeLimit} setVisible={setInfoVisible} setResultDaialog={setResultDaialog} seconds={count} setSeconds={setCount}
+            running={started && settings.timeLimit && storageReady && !savedProgress && !openReset && !resultDaialog.open} />
+          {!storageAvailable && <Alert severity="error" className="no-print">自動保存が停止しています。ブラウザの保存設定を確認してください。</Alert>}
           <h3 className='text-center m-10'>{params.title}</h3>
           <div className='d-none'>
             {uri && (
@@ -319,7 +427,7 @@ export default function Nonogram({
                   </Tooltip>
                   <Tooltip arrow title="一時保存" disableInteractive>
                     <div className={styles.dMd50}>
-                      <FormControlLabel className='mx-auto' value="save" control={<IconButton aria-label="save" onClick={() => saveNonogramStatus()} className={styles.iconStyle}>
+                      <FormControlLabel className='mx-auto' value="save" control={<IconButton aria-label="save" onClick={saveCurrentProgress} className={styles.iconStyle}>
                         <BackupIcon />
                       </IconButton>} label={<Typography className={styles.dMdNone}>一時保存</Typography>} />
                     </div>
@@ -351,13 +459,26 @@ export default function Nonogram({
                 <RowHintsCanvas grid={grid} zoomRatio={zoomRatio} canvasPoint={canvasPoint} pxlSize={pxlSize} rowHints={rowHints} transformOrigin={transformOrigin}></RowHintsCanvas>
                 <BgCanvas grid={grid} zoomRatio={zoomRatio} canvasPoint={canvasPoint} pxlSize={pxlSize} bgColor="white" transformOrigin={transformOrigin} />
                 {/* <AnswerPxlCanvas grid={grid} visible={gridVisible} zoomRatio={zoomRatio} canvasPoint={canvasPoint} pxlSize={pxlSize} /> */}
-                <NonogramCanvas canvasRef={canvasRef} grid={grid} drawMode={drawMode} pxlSize={pxlSize} rgba={rgba} setCol={setCol} setRow={setRow} setCanvasPoint={setCanvasPoint} setAllStrokes={setAllStrokes} allStrokes={allStrokes} canvasPoint={canvasPoint} zoomRatio={zoomRatio} setZoomRatio={setZoomRatio} setPxlSize={setPxlSize} wrapperSize={wrapperSize} count={count} nonogramStrokes={params} setColHints={setColHints} setCount={setCount} setRowHints={setRowHints} setResultDaialog={setResultDaialog} setTransformOrigin={setTransformOrigin} transformOrigin={transformOrigin} setPickerState={setPickerState} />
+                <NonogramCanvas canvasRef={canvasRef} grid={grid} drawMode={drawMode} pxlSize={pxlSize} rgba={rgba} setCol={setCol} setRow={setRow} setCanvasPoint={setCanvasPoint} setAllStrokes={setAllStrokes} allStrokes={allStrokes} canvasPoint={canvasPoint} zoomRatio={zoomRatio} setZoomRatio={setZoomRatio} setPxlSize={setPxlSize} wrapperSize={wrapperSize} count={count} active={started} autoCheck={settings.autoCheck} timeLimit={settings.timeLimit} nonogramStrokes={params} setColHints={setColHints} setCount={setCount} setRowHints={setRowHints} setResultDaialog={setResultDaialog} setTransformOrigin={setTransformOrigin} transformOrigin={transformOrigin} setPickerState={setPickerState} />
                 <GridCanvas grid={grid} visible={gridVisible} zoomRatio={zoomRatio} canvasPoint={canvasPoint} pxlSize={pxlSize} transformOrigin={transformOrigin} />
+              </div>
+              <div className={`${styles.quickTools} no-print`} role="group" aria-label="よく使う操作">
+                <IconButton aria-label="色を変更" title="色を変更" onClick={() => setPickerState(previous => ({ ...previous, displayColorPicker: !previous.displayColorPicker }))}>
+                  <ColorLensIcon style={{ color: `rgba(${rgba.r}, ${rgba.g}, ${rgba.b}, ${rgba.a})` }} />
+                </IconButton>
+                <IconButton aria-label="ペンに切り替え" title="ペン" aria-pressed={drawMode === Mode.DRAW}
+                  color={drawMode === Mode.DRAW ? 'primary' : 'default'} onClick={() => setMode(Mode.DRAW)}><ModeIcon /></IconButton>
+                <IconButton aria-label="×マークに切り替え" title="×マーク" aria-pressed={drawMode === Mode.MARK}
+                  color={drawMode === Mode.MARK ? 'primary' : 'default'} onClick={() => setMode(Mode.MARK)}><ClearIcon /></IconButton>
+                <IconButton aria-label="消しゴムに切り替え" title="消しゴム" aria-pressed={drawMode === Mode.ERASE}
+                  color={drawMode === Mode.ERASE ? 'primary' : 'default'} onClick={() => setMode(Mode.ERASE)}><EraserIcon colorName={drawMode === Mode.ERASE ? 'primary.main' : undefined} /></IconButton>
+                <IconButton aria-label="取り消し" title="取り消し" disabled={allStrokes.strokes.length <= historyBase || resultDaialog.open} onClick={undo}><UndoIcon /></IconButton>
+                <IconButton aria-label="やり直し" title="やり直し" disabled={redoStrokes.strokes.length === 0 || resultDaialog.open} onClick={redo}><RedoIcon /></IconButton>
               </div>
               <Box sx={{ height: '100%', width: 100, transform: 'translateZ(0px)', flexGrow: 1 }} className={`${styles.dMdNone} events-none no-print`}>
                 <SpeedDial
-                  ariaLabel="SpeedDial controlled open example"
-                  sx={{ position: 'absolute', bottom: { xs: 140, md: 20 }, left: 16 }}
+                  ariaLabel="メニュー"
+                  sx={{ position: 'absolute', bottom: 16, left: 16 }}
                   icon={<SpeedDialIcon />}
                   onClose={handleClose}
                   onOpen={handleOpen}
@@ -368,7 +489,7 @@ export default function Nonogram({
                       key={index}
                       icon={action.icon}
                       tooltipTitle={action.name}
-                      onClick={action.action}
+                      onClick={() => { action.action(); handleClose(); }}
                       tooltipOpen
                       tooltipPlacement='right'
                     />
@@ -384,7 +505,23 @@ export default function Nonogram({
               <QRCode url={`${uri.origin}${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}/nonogram/${params.uuid}`}></QRCode>
             )}
           </div>
-          <LocalStrageDialog open={strageDialogOpen} setOpen={setStrageDialogOpen} mainEvent={loadNonogramStatus} removeStrage={removeLocalStrage}></LocalStrageDialog>
+          <Dialog open={savedProgress !== null} aria-labelledby="nonogram-restore-title">
+            <DialogTitle id="nonogram-restore-title">前回の途中経過を復元しますか？</DialogTitle>
+            <DialogContent>「最初から」を選ぶと、この問題の保存データを削除します。</DialogContent>
+            <DialogActions>
+              <Button onClick={startFresh}>最初から</Button>
+              <Button onClick={loadNonogramStatus} variant="contained" autoFocus>復元</Button>
+            </DialogActions>
+          </Dialog>
+          <Dialog open={storageReady && savedProgress === null && !started} aria-labelledby="nonogram-settings-title">
+            <DialogTitle id="nonogram-settings-title">遊び方を選択</DialogTitle>
+            <DialogContent>
+              <FormControlLabel control={<Checkbox checked={settings.timeLimit} onChange={event => setSettings(previous => ({ ...previous, timeLimit: event.target.checked }))} />} label="制限時間あり" />
+              <FormControlLabel control={<Checkbox checked={settings.autoCheck} onChange={event => setSettings(previous => ({ ...previous, autoCheck: event.target.checked }))} />} label="ミスを自動判定" />
+              <Typography>自動判定をオフにすると、間違いを自分で修正できます。元の絵と一致すると正解です。</Typography>
+            </DialogContent>
+            <DialogActions><Button variant="contained" onClick={() => setStarted(true)}>開始</Button></DialogActions>
+          </Dialog>
           <ResetDialog open={openReset} setOpen={setOpenReset} clickEvent={resetStrokes} ></ResetDialog>
           <CustomizedSnackbars></CustomizedSnackbars>
           {resultDaialog?.open && <><ConfirmationDialog openDialog={resultDaialog} setOpenDialog={setResultDaialog} nonogramStrokes={params} canvasRef={canvasRef}></ConfirmationDialog></>}

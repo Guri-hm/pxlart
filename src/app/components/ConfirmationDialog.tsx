@@ -95,9 +95,11 @@ function ConfirmationDialogRaw(props: ConfirmationDialogRawProps) {
                     setOpenDialog((prevState: ResultType) => ({ ...prevState, result: enmStatus.THANK }));
 
                 }).catch(error => {
-                    const msg: AlertMessageType = { message: (error.message == null) ? '通信に失敗しました' : error.message, type: AlertColor.error, open: true };
+                    console.error('評価の送信に失敗しました', error);
+                    const msg: AlertMessageType = { message: '評価の送信に失敗しました。もう一度お試しください。', type: AlertColor.error, open: true };
                     setMsg(msg);
-                    return false;
+                }).finally(() => {
+                    setLoading(false);
                 })
         };
         const data = { evaluation: evaluations.indexOf(value), uuid: uuid }

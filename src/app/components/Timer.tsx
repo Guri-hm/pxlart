@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import Card from '@mui/material/Card';
 import CardActions from '@mui/material/CardActions';
 import CardContent from '@mui/material/CardContent';
@@ -15,6 +15,7 @@ type Props = {
     seconds: number,
     setSeconds: any,
     setResultDaialog: any,
+    running: boolean,
 }
 
 export const calcTimerFromStrokes = (strokes: CurrentStrokeType): number => {
@@ -35,27 +36,26 @@ export const calcTimerFromStrokes = (strokes: CurrentStrokeType): number => {
 export function Timer(params: Props) {
 
     useEffect(() => {
-        const tick = () => {
-            if (params.seconds > 0) params.setSeconds((prevCount: number) => prevCount - 1)
-        }
-        const timerId = setInterval(() => {
-            tick()
-        }, 1000)
-
+        if (!params.running) return;
         if (params.seconds <= 0) {
             params.setResultDaialog({ open: true, result: enmStatus.MISS });
+            return;
         }
-        // ここではタイマーをクリア
+        const timerId = setInterval(() => {
+            if (!document.hidden) {
+                params.setSeconds((previous: number) => Math.max(0, previous - 1));
+            }
+        }, 1000);
         return () => clearInterval(timerId)
-    }, [params.seconds])
+    }, [params.running, params.seconds, params.setSeconds, params.setResultDaialog])
     const handleClose = () => {
         params.setVisible(false);
     }
     return (
         <>
             {params.visible == true &&
-                <Card className="no-print" sx={{ padding: '10px', position: 'fixed', right: 0, zIndex: 999 }} variant="outlined">
-                    <CardContent>
+                <Card className="no-print" sx={{ display: 'flex', alignItems: 'center', width: 'fit-content', mx: 'auto' }} variant="outlined">
+                    <CardContent sx={{ py: 0.5, px: 1, '&:last-child': { pb: 0.5 } }}>
                         <Grid
                             container
                             direction="row"
@@ -70,7 +70,7 @@ export function Timer(params: Props) {
                             }
                         </Grid>
                     </CardContent>
-                    <CardActions>
+                    <CardActions sx={{ py: 0 }}>
                         <Button size="small" onClick={handleClose}>閉じる</Button>
                     </CardActions>
                 </Card>

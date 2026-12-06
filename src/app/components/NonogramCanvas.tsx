@@ -29,6 +29,9 @@ type Props = {
     canvasPoint: coordinate,
     nonogramStrokes: NonogramAnswerType,
     count: number,
+    active: boolean,
+    autoCheck: boolean,
+    timeLimit: boolean,
     setCount: any,
     wrapperSize: CanvasWrapper | undefined,
     setPxlSize: any,
@@ -47,7 +50,7 @@ type MouseOrTouchEventHandler<T = Element> = React.EventHandler<
 export default function NonogramCanvas(params: Props) {
 
     const { getBinarizedStrokes, drawAllstroke, getCurrentCanvasStrokes, getCtx, fillPxl, clearCanvas, uniqueStrokes } = useStrokes();
-    const { drawStart, drawMove, mouseWheel, currentStroke, setCurrentStroke, setIsDrawing } = BaseCanvas({ canvasRef: params.canvasRef, selectAreaCanvasRef: null, setPickerState: params.setPickerState, grid: params.grid, drawMode: params.drawMode, pxlSize: params.pxlSize, rgba: params.rgba, setCol: params.setCol, setRow: params.setRow, setCanvasPoint: params.setCanvasPoint, setAllStrokes: params.setAllStrokes, allStrokes: params.allStrokes, setZoomRatio: params.setZoomRatio, zoomRatio: params.zoomRatio, canvasPoint: params.canvasPoint, setTransformOrigin: params.setTransformOrigin })
+    const { drawStart, drawMove, mouseWheel, currentStroke, setCurrentStroke, setIsDrawing, isDrawing } = BaseCanvas({ canvasRef: params.canvasRef, selectAreaCanvasRef: null, setPickerState: params.setPickerState, grid: params.grid, drawMode: params.drawMode, pxlSize: params.pxlSize, rgba: params.rgba, setCol: params.setCol, setRow: params.setRow, setCanvasPoint: params.setCanvasPoint, setAllStrokes: params.setAllStrokes, allStrokes: params.allStrokes, setZoomRatio: params.setZoomRatio, zoomRatio: params.zoomRatio, canvasPoint: params.canvasPoint, setTransformOrigin: params.setTransformOrigin })
     const { getColHint, getRowHint } = useNonogram();
     const { setMsg } = useContext(MsgContext);
 
@@ -58,9 +61,10 @@ export default function NonogramCanvas(params: Props) {
     const drawEnd: MouseOrTouchEventHandler = (e) => {
         //スクロール無効化
         e.preventDefault();
+        if (!isDrawing) return;
         const up = () => {
             const reduceTime = (missCount: number) => {
-                params.setCount(params.count - 30 * missCount);
+                params.setCount((previous: number) => Math.max(0, previous - 30 * missCount));
             }
             const isMiss = (pxl: PxlType): boolean => {
 
@@ -73,17 +77,14 @@ export default function NonogramCanvas(params: Props) {
             }
             setIsDrawing(false);
             // 1ストロークの描画が終わった時点で、現在のストローク情報をすべてのストローク情報の最新として保存
-            const strokes = uniqueStrokes(currentStroke);
-            params.setAllStrokes({
-                strokes: [...params.allStrokes.strokes, { pxl: strokes }]
-            });
+            const strokes = uniqueStrokes(currentStroke).map(pxl => ({ ...pxl }));
             let missCount = 0;
             for (let i = 0; i < strokes.length; i++) {
                 const pxl: PxlType = strokes[i];
 
-                if (pxl.mode != Mode.DRAW) return;
+                if (pxl.mode != Mode.DRAW) continue;
 
-                if (isMiss(pxl)) {
+                if (params.autoCheck && isMiss(pxl)) {
                     missCount++;
                     //間違いであれば、×マークに変更
                     const ctx = getCtx(params.canvasRef.current!);
@@ -92,11 +93,16 @@ export default function NonogramCanvas(params: Props) {
                 }
             }
 
+            if (strokes.length > 0) {
+                params.setAllStrokes({
+                    strokes: [...params.allStrokes.strokes, { pxl: strokes }]
+                });
+            }
             setCurrentStroke([]);
 
             if (missCount == 0) return;
-            reduceTime(missCount);
-            setMsg({ type: AlertColor.warning, message: `ミス！-${30 * missCount}秒`, open: true })
+            if (params.timeLimit) reduceTime(missCount);
+            setMsg({ type: AlertColor.warning, message: params.timeLimit ? `ミス！-${30 * missCount}秒` : 'ミス！', open: true })
             // 現在のストローク情報をクリア
         }
         up();
@@ -104,6 +110,7 @@ export default function NonogramCanvas(params: Props) {
 
     //Nonogramの解答状況を管理
     useEffect(() => {
+        if (!params.active) return;
 
         const canvasStroke = getCurrentCanvasStrokes(params.allStrokes);
         const drawStrokeWithoutMode = canvasStroke.filter(pxl => pxl?.mode == Mode.DRAW).map(pxl => ({ r: pxl.r, c: pxl.c }));
@@ -155,7 +162,7 @@ export default function NonogramCanvas(params: Props) {
             drawAllstroke(params.canvasRef, { strokes: [{ pxl: params.nonogramStrokes.strokes }] }, params.pxlSize);
             params.setResultDaialog({ open: true, result: enmStatus.SUCCESS });
         }
-    }, [params.allStrokes]);
+    }, [params.allStrokes, params.active]);
 
     useEffect(() => {
 

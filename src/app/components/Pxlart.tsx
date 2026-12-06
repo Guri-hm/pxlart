@@ -31,6 +31,12 @@ import Radio from '@mui/material/Radio';
 import FormatColorFillIcon from '@mui/icons-material/FormatColorFill';
 import Card from '@mui/material/Card';
 import Box from '@mui/material/Box';
+import Alert from '@mui/material/Alert';
+import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
 import BottomNavigation from '@mui/material/BottomNavigation';
 import BottomNavigationAction from '@mui/material/BottomNavigationAction';
 import { Mode, ModeType } from '../components/modeTypes'
@@ -39,8 +45,8 @@ import { GridCountType, defaultPxlSize, CanvasWrapper, MAX_NONOGRAM_GRID_SIZE } 
 import BinarizationDialog from '../components/BinarizationDialog';
 import ResetDialog from '../components/ResetDialog';
 import { createTheme, ThemeProvider } from '@mui/material/styles';
-import { usePxlStatus, getStrageStrokes, removeLocalStrage } from './usePxlStatus'
-import { LocalStrageDialog } from '../components/LocalStrageDialog';
+import { ArtSnapshot, SavedArt, readArtDraft, readArtLibrary, readLegacyArt, saveArtDraft, snapshotArt, writeArtLibrary } from './usePxlStatus';
+import ArtLibraryDialog from './ArtLibraryDialog';
 import useStrokes, { blackColor, Trasparent } from '../hooks/useStrokes';
 import PxlArtCanvas from './PxlArtCanvas';
 import JoyStickArea from './JoyStickArea';
@@ -71,7 +77,7 @@ export default function Pxlart() {
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  const { clearCanvas, getCtx, getPxlColor, getGridForStrokes, drawAllstroke, getCurrentCanvasStrokes, getCsvUrl, getReDrawStoke } = useStrokes();
+  const { clearCanvas, getCtx, getPxlColor, drawAllstroke, getCsvUrl } = useStrokes();
   type pickerState = {
     displayColorPicker: boolean;
     color: ColorType;
@@ -100,12 +106,18 @@ export default function Pxlart() {
   const [openBinarization, setOpenBinarization] = useState(false)
   const [openGrayscale, setOpenGrayscale] = useState(false)
   const [openCsvDialog, setOpenCsvDialog] = useState(false)
-  const [strageDialogOpen, setStrageDialogOpen] = useState(false)
+  const [storageReady, setStorageReady] = useState(false);
+  const [draftAvailable, setDraftAvailable] = useState(true);
+  const [draftReadFailed, setDraftReadFailed] = useState(false);
+  const [pendingDraft, setPendingDraft] = useState<ArtSnapshot | null>(null);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryAvailable, setLibraryAvailable] = useState(true);
+  const [library, setLibrary] = useState<SavedArt[]>([]);
+  const [hasLegacy, setHasLegacy] = useState(false);
   const [message, setMessage] = useState<AlertMessageType>({ type: AlertColor.info, message: "", open: false });
   const [wrapperSize, setWrapperSize] = useState<CanvasWrapper>();
   const [drawMode, setMode] = useState<ModeType>(Mode.DRAW);
-  const [strageStrokes, setStrageStrokes] = usePxlStatus([]);
-  const [allStrokes, setAllStrokesState] = useState<AllStrokesType>({ strokes: strageStrokes.length > 0 ? [{ pxl: strageStrokes }] : [] });
+  const [allStrokes, setAllStrokesState] = useState<AllStrokesType>({ strokes: [] });
   // undo したストローク情報を保存
   const [undoStrokes, setUndoStrokes] = useState<AllStrokesType>({
     strokes: []
@@ -148,10 +160,123 @@ export default function Pxlart() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [allStrokes, undoStrokes, pxlSize]);
   useEffect(() => {
-    if (strageStrokes.length > 0) {
-      setStrageDialogOpen(true);
+    try {
+      const draft = readArtDraft();
+      if (draft && (draft.strokes.length > 0 || draft.grid.rowsCount !== 20 || draft.grid.colsCount !== 20)) setPendingDraft(draft);
+    } catch (error) {
+      console.error('作業中の絵を読み込めませんでした', error);
+      setDraftAvailable(false);
+      setDraftReadFailed(true);
+      setMessage({ type: AlertColor.error, message: '自動保存データを読み込めません。上書きを防ぐため自動保存を停止しました。', open: true });
+    } finally {
+      setStorageReady(true);
     }
-  }, [strageStrokes]);
+    try {
+      setLibrary(readArtLibrary());
+    } catch (error) {
+      console.error('作品一覧を読み込めませんでした', error);
+      setLibraryAvailable(false);
+      setMessage({ type: AlertColor.error, message: '作品一覧を読み込めません。保存データは変更していません。', open: true });
+    }
+    try {
+      setHasLegacy(readLegacyArt() !== null);
+    } catch (error) {
+      console.error('旧一時保存を読み込めませんでした', error);
+      setMessage({ type: AlertColor.error, message: '旧一時保存を読み込めません。保存データは変更していません。', open: true });
+    }
+  }, []);
+
+  const persistDraft = (snapshot: ArtSnapshot) => {
+    try {
+      saveArtDraft(snapshot);
+      setDraftAvailable(true);
+      return true;
+    } catch (error) {
+      console.error('作業中の絵を保存できませんでした', error);
+      setDraftAvailable(false);
+      setMessage({ type: AlertColor.error, message: '自動保存できません。ブラウザの保存容量や設定を確認してください。', open: true });
+      return false;
+    }
+  };
+
+  useEffect(() => {
+    if (!storageReady || !draftAvailable || pendingDraft) return;
+    persistDraft(snapshotArt(allStrokes, grid));
+  }, [storageReady, draftAvailable, pendingDraft, allStrokes, grid]);
+
+  const applySnapshot = (snapshot: ArtSnapshot) => {
+    const restored: AllStrokesType = { strokes: snapshot.strokes.length ? [{ pxl: snapshot.strokes }] : [] };
+    clearCanvas(canvasRef);
+    drawAllstroke(canvasRef, restored, pxlSize);
+    setAllStrokes(restored);
+    setGrid(snapshot.grid);
+    setZoomRatio(1);
+    setPan({ x: 0, y: 0 });
+  };
+
+  const restoreDraft = () => {
+    if (!pendingDraft) return;
+    applySnapshot(pendingDraft);
+    setPendingDraft(null);
+    setMessage({ type: AlertColor.success, message: '作業中の絵を復元しました', open: true });
+  };
+
+  const startFresh = () => {
+    if (!persistDraft({ grid: { rowsCount: 20, colsCount: 20 }, strokes: [] })) return;
+    setPendingDraft(null);
+  };
+
+  const saveLibrary = (name: string): boolean => {
+    try {
+      const current = readArtLibrary();
+      let id: string;
+      do { id = `${Date.now()}-${Math.random().toString(36).slice(2)}`; } while (current.some(item => item.id === id));
+      const next = [{ ...snapshotArt(allStrokes, grid), id, name, updatedAt: Date.now() }, ...current];
+      writeArtLibrary(next);
+      setLibrary(next);
+      setMessage({ type: AlertColor.success, message: '作品を保存しました', open: true });
+      return true;
+    } catch (error) {
+      console.error('作品を保存できませんでした', error);
+      setMessage({ type: AlertColor.error, message: '作品を保存できません。保存容量や設定を確認してください。', open: true });
+      return false;
+    }
+  };
+
+  const updateLibrary = (id: string, action: 'load' | 'overwrite' | 'delete') => {
+    try {
+      const current = readArtLibrary();
+      const item = current.find(art => art.id === id);
+      if (!item) throw new Error('作品が見つかりません');
+      if (action === 'load') {
+        applySnapshot(item);
+        setLibraryOpen(false);
+        setMessage({ type: AlertColor.success, message: '作品を読み込みました', open: true });
+        return;
+      }
+      const next = action === 'delete' ? current.filter(art => art.id !== id) :
+        current.map(art => art.id === id ? { ...art, ...snapshotArt(allStrokes, grid), updatedAt: Date.now() } : art);
+      writeArtLibrary(next);
+      setLibrary(next);
+      setMessage({ type: AlertColor.success, message: action === 'delete' ? '作品を削除しました' : '作品を上書きしました', open: true });
+    } catch (error) {
+      console.error('作品を操作できませんでした', error);
+      setMessage({ type: AlertColor.error, message: '作品を操作できません。保存データやブラウザの設定を確認してください。', open: true });
+    }
+  };
+
+  const loadLegacyArt = () => {
+    try {
+      const legacy = readLegacyArt();
+      if (!legacy) throw new Error('旧一時保存がありません');
+      applySnapshot(legacy);
+      setLibraryOpen(false);
+      setMessage({ type: AlertColor.success, message: '旧一時保存を読み込みました', open: true });
+    } catch (error) {
+      console.error('旧一時保存を読み込めませんでした', error);
+      setMessage({ type: AlertColor.error, message: '旧一時保存を読み込めません。', open: true });
+    }
+  };
 
   useEffect(() => {
 
@@ -168,15 +293,6 @@ export default function Pxlart() {
     setWhiteTheme(isWhiteMode);
   };
 
-  const loadStrokes = () => {
-    const nowAllStrokes = allStrokes.strokes;
-    drawAllstroke(canvasRef, { strokes: [{ pxl: strageStrokes }] }, pxlSize);
-    setAllStrokes({
-      strokes: [...nowAllStrokes, { pxl: strageStrokes }]
-    });
-    setGrid(getGridForStrokes(strageStrokes))
-    setMessage({ type: AlertColor.success, message: "一時保存から読み込みしました", open: true })
-  };
   const handleModeChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     setMode(event.target.value);
   };
@@ -320,13 +436,6 @@ export default function Pxlart() {
     setGrid(newGrid);
   };
 
-  const saveCurrentStrokes = () => {
-    const canvasStroke = getCurrentCanvasStrokes(allStrokes);
-
-    setStrageStrokes(canvasStroke);
-    setMessage({ type: AlertColor.success, message: "一時保存しました", open: true })
-  };
-
   const saveAsImage = () => {
     let link = document.createElement("a");
     link.href = canvasRef.current!.toDataURL("image/png");
@@ -383,27 +492,6 @@ export default function Pxlart() {
     }
   };
 
-  const load = () => {
-
-    const localStrageStrokes: CurrentStrokeType | null = getStrageStrokes();
-
-    if (localStrageStrokes == null) {
-      setMessage({ type: AlertColor.warning, message: "保存データがありません", open: true })
-      return;
-    }
-
-    const redrawStroke = getReDrawStoke(localStrageStrokes);
-    drawAllstroke(canvasRef, { strokes: [{ pxl: redrawStroke }] }, pxlSize);
-    setMessage({ type: AlertColor.success, message: "一時保存から読み込みしました", open: true })
-
-    const nowAllStrokes = allStrokes.strokes;
-    setAllStrokes({
-      strokes: [...nowAllStrokes, { pxl: redrawStroke }]
-    });
-
-    setGrid(getGridForStrokes(localStrageStrokes))
-  }
-
   const [showSubMenu, setShowSubMenu] = useState(false);
 
   const actions = [
@@ -428,6 +516,11 @@ export default function Pxlart() {
       }
     },
     {
+      icon: <BackupIcon />, name: '作品の保存・読込', action: () => {
+        setLibraryOpen(true);
+      }
+    },
+    {
       icon: <MoreHorizIcon />, name: 'すべて表示', action: () => {
         setShowSubMenu((prev) => !prev);
       }
@@ -439,6 +532,7 @@ export default function Pxlart() {
     <>
       <MsgProvider setMsg={setMessage} msg={message}>
         <ThemeProvider theme={theme}>
+          {!draftAvailable && <Alert severity="error" action={!draftReadFailed && <Button onClick={() => persistDraft(snapshotArt(allStrokes, grid))}>再試行</Button>}>作業中の絵の自動保存が停止しています。</Alert>}
           <InfoArea visible={infoVisible} setVisible={setInfoVisible} zoomRatio={zoomRatio} canvasPoint={canvasPoint} col={col} row={row} color={pickerState.cursorHoverColor} />
           <div className='d-flex f-grow-1' style={{ backgroundColor: themeMode }}>
             <div className={`slide-menu-wrapper ${showSubMenu ? "show" : ""}`}>
@@ -570,18 +664,18 @@ export default function Pxlart() {
                       <FormControlLabel className='mx-auto' value="pixelize" control={<UploadButton allStrokes={allStrokes} setAllStrokes={setAllStrokes} setGrid={setGrid} className={styles.iconStyle}></UploadButton>} label={<Typography className={styles.dMdNone}>画像から作成</Typography>} />
                     </div>
                   </Tooltip>
-                  <Tooltip arrow title="一時保存" disableInteractive>
+                  <Tooltip arrow title="作品を保存" disableInteractive>
                     <div className={styles.dMd50}>
-                      <FormControlLabel className='mx-auto' value="save" control={<IconButton aria-label="save" onClick={() => saveCurrentStrokes()} className={styles.iconStyle}>
+                      <FormControlLabel className='mx-auto' value="save" control={<IconButton aria-label="作品を保存" onClick={() => setLibraryOpen(true)} className={styles.iconStyle}>
                         <BackupIcon />
-                      </IconButton>} label={<Typography className={styles.dMdNone}>一時保存</Typography>} />
+                      </IconButton>} label={<Typography className={styles.dMdNone}>作品を保存</Typography>} />
                     </div>
                   </Tooltip>
-                  <Tooltip arrow title="一時保存から読込" disableInteractive>
+                  <Tooltip arrow title="保存した作品" disableInteractive>
                     <div className={styles.dMd50}>
-                      <FormControlLabel className='mx-auto' value="load" control={<IconButton aria-label="load" onClick={() => load()} className={styles.iconStyle}>
+                      <FormControlLabel className='mx-auto' value="load" control={<IconButton aria-label="保存した作品" onClick={() => setLibraryOpen(true)} className={styles.iconStyle}>
                         <CloudDownloadIcon />
-                      </IconButton>} label={<Typography className={styles.dMdNone}>一時保存から読込</Typography>} />
+                      </IconButton>} label={<Typography className={styles.dMdNone}>保存した作品</Typography>} />
                     </div>
                   </Tooltip>
                   <Tooltip arrow title="PNG形式で保存" disableInteractive>
@@ -660,13 +754,13 @@ export default function Pxlart() {
                     }} />
                 ))}
               </div>
-              <Box sx={{ height: '100%', width: 100, transform: 'translateZ(0px)', flexGrow: 1 }} className={styles.dMdNone}>
+              <Box sx={{ height: '100%', width: 100, transform: 'translateZ(0px)', flexGrow: 1 }} className={`${styles.dMdNone} events-none`}>
                 <SpeedDial
                   ariaLabel="SpeedDial controlled open example"
                   sx={{ position: 'absolute', bottom: 16, left: 16 }}
                   icon={<SpeedDialIcon />}
                   onClose={handleClose}
-                  onOpen={handleOpen}
+                  onOpen={(_, reason) => { if (reason === 'toggle') handleOpen(); }}
                   open={open}
                 >
                   {actions.map((action, index) => (
@@ -684,7 +778,15 @@ export default function Pxlart() {
               <JoyStickArea setPan={setPan} zoomRatio={zoomRatio} setZoomRatio={setZoomRatio} drawMode={drawMode} grid={grid} />
             </div>
           </div >
-          <LocalStrageDialog open={strageDialogOpen} setOpen={setStrageDialogOpen} mainEvent={loadStrokes} removeStrage={removeLocalStrage}></LocalStrageDialog>
+          <Dialog open={pendingDraft !== null} aria-labelledby="art-restore-title">
+            <DialogTitle id="art-restore-title">前回の作業を復元しますか？</DialogTitle>
+            <DialogContent>「最初から」を選ぶと作業中の自動保存が置き換わります。名前を付けて保存した作品は残ります。</DialogContent>
+            <DialogActions><Button onClick={startFresh}>最初から</Button><Button variant="contained" onClick={restoreDraft}>復元</Button></DialogActions>
+          </Dialog>
+          {libraryAvailable && <ArtLibraryDialog open={libraryOpen} items={library} onClose={() => setLibraryOpen(false)}
+            onSave={saveLibrary} onLoad={id => updateLibrary(id, 'load')} onOverwrite={id => updateLibrary(id, 'overwrite')}
+            onDelete={id => updateLibrary(id, 'delete')} hasLegacy={hasLegacy} onLoadLegacy={loadLegacyArt} />}
+          {!libraryAvailable && libraryOpen && <Dialog open onClose={() => setLibraryOpen(false)}><DialogTitle>作品一覧を読み込めません</DialogTitle><DialogContent>保存データは変更していません。ブラウザの保存設定を確認してください。</DialogContent><DialogActions><Button onClick={() => setLibraryOpen(false)}>閉じる</Button></DialogActions></Dialog>}
           <ResetDialog open={openReset} setOpen={setOpenReset} clickEvent={resetStrokes} ></ResetDialog>
           <BinarizationDialog open={openBinarization} setOpen={setOpenBinarization} canvasRef={canvasRef} grid={grid} pxlSize={pxlSize} allStrokes={allStrokes}></BinarizationDialog>
           <GrayscaleDialog open={openGrayscale} setOpen={setOpenGrayscale} canvasRef={canvasRef} grid={grid} pxlSize={pxlSize} allStrokes={allStrokes} setAllStrokes={setAllStrokes}></GrayscaleDialog>

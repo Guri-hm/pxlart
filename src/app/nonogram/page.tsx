@@ -1,17 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import NonogramCards from '../components/NonogramCards';
-
-type Nonogram = {
-  title: string,
-  answer: string,
-  uuid: string,
-  created_at: string,
-  id: number,
-  view_count: number,
-  evaluation: number,
-  delete_flag: number
-}
+import type { Nonogram } from '../components/NonogramCards';
 
 export default function Page() {
   const [items, setItems] = useState<Nonogram[]>([])

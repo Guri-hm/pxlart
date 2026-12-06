@@ -82,6 +82,25 @@ def failure(message):
     return jsonify({"result": "false", "message": message})
 
 
+def nonogram_dimensions(serialized_strokes, threshold):
+    strokes = json.loads(serialized_strokes)
+    if not isinstance(strokes, list) or type(threshold) not in (int, float):
+        raise ValueError("invalid puzzle data")
+    rows = cols = 5
+    for stroke in strokes:
+        if not isinstance(stroke, dict) or not isinstance(stroke.get("color"), dict):
+            raise ValueError("invalid puzzle pixel")
+        row, col, color = stroke.get("r"), stroke.get("c"), stroke["color"]
+        if type(row) is not int or type(col) is not int or row < 0 or col < 0:
+            raise ValueError("invalid puzzle coordinate")
+        if any(type(color.get(channel)) not in (int, float) for channel in ("r", "g", "b")):
+            raise ValueError("invalid puzzle color")
+        if 0.299 * color["r"] + 0.587 * color["g"] + 0.144 * color["b"] <= threshold:
+            rows = max(rows, row + 1)
+            cols = max(cols, col + 1)
+    return rows, cols
+
+
 def create_app(test_config=None):
     app = Flask(__name__)
     database_path = Path(os.environ.get("PXLART_DATABASE", Path(app.root_path) / "instance" / "pxlart.sqlite")).resolve()
@@ -165,7 +184,7 @@ def create_app(test_config=None):
     @app.get("/app/pxlart/getNonograms")
     def list_nonograms():
         query = text("""
-            SELECT n.id, n.title, n.uuid, n.view_count, n.created_at,
+            SELECT n.id, n.title, n.uuid, n.view_count, n.created_at, n.strokes, n.threshold,
                    ifnull(e.value, 1) AS evaluation, n.delete_flag
             FROM nonogram n
             LEFT JOIN (
@@ -176,7 +195,17 @@ def create_app(test_config=None):
             ORDER BY n.updated_at DESC
         """)
         try:
-            return jsonify([dict(row._mapping) for row in db.session.execute(query)])
+            items = []
+            for row in db.session.execute(query):
+                item = dict(row._mapping)
+                strokes, threshold = item.pop("strokes"), item.pop("threshold")
+                try:
+                    item["rows"], item["cols"] = nonogram_dimensions(strokes, threshold)
+                except (TypeError, ValueError):
+                    app.logger.warning("ノノグラムのサイズを取得できません: %s", item["uuid"])
+                    item["rows"], item["cols"] = None, None
+                items.append(item)
+            return jsonify(items)
         except SQLAlchemyError:
             app.logger.exception("ノノグラム一覧の取得に失敗しました")
             return failure("通信に失敗しました")

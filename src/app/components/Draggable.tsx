@@ -11,6 +11,7 @@ import SentimentNeutralIcon from '@mui/icons-material/SentimentNeutral';
 import SentimentVerySatisfiedIcon from '@mui/icons-material/SentimentVerySatisfied';
 import StarIcon from '@mui/icons-material/Star';
 import { yellow } from '@mui/material/colors';
+import type { Nonogram } from './NonogramCards';
 
 const icons = [
     <SentimentVerySatisfiedIcon sx={{ color: '#8bc34a' }} key={0} />,
@@ -19,17 +20,7 @@ const icons = [
 ];
 type Props = {
     item: Nonogram,
-}
-
-type Nonogram = {
-    title: string,
-    answer: string,
-    uuid: string,
-    created_at: string,
-    id: number,
-    view_count: number,
-    evaluation: number,
-    delete_flag: number
+    playState?: { started: boolean; completed: boolean },
 }
 
 const formatDate = (date: Date, sep = "") => {
@@ -78,6 +69,8 @@ export const Draggable = (params: Props) => {
                     </Typography>
                     <Typography variant="inherit" component="div" color="text.secondary">
                         作成日:{formatDate(new Date(params.item.created_at), "/")}<br />
+                        サイズ:{params.item.cols && params.item.rows ? `${params.item.cols} × ${params.item.rows}` : '不明'}<br />
+                        状態:{params.playState ? (params.playState.completed ? (params.playState.started ? 'クリア済み・途中' : 'クリア済み') : params.playState.started ? 'プレイ途中' : '未プレイ') : '不明'}<br />
                         <Stack direction="row" alignItems="center">
                             むずかしさ:{icons[params.item.evaluation]}
                         </Stack>

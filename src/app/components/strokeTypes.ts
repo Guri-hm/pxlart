@@ -39,5 +39,10 @@ export type NonogramAnswerType = {
 export type StorokesStrageType = {
     strokes: CurrentStrokeType;
     uuid: string | undefined;
-    count: number
+    count: number;
+    settings?: NonogramSettings;
+};
+export type NonogramSettings = {
+    timeLimit: boolean;
+    autoCheck: boolean;
 };

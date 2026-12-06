@@ -60,6 +60,28 @@ class ApiTest(unittest.TestCase):
         restored = self.client.get("/app/pxlart/getNonogram", query_string={"id": registered["uuid"]}).get_json()
         self.assertEqual(restored["strokes"], strokes)
 
+    def test_listing_dimensions_match_visible_puzzle_without_exposing_strokes(self):
+        self.payload["threshold"] = 180
+        self.payload["strokes"] = [
+            {**self.stroke, "c": 6, "r": 3},
+            {**self.stroke, "c": 20, "r": 20, "color": {"r": 255, "g": 255, "b": 255, "a": 1}},
+        ]
+        uuid = self.client.post("/app/pxlart/regist", json=self.payload).get_json()["uuid"]
+        item = next(item for item in self.client.get("/app/pxlart/getNonograms").get_json() if item["uuid"] == uuid)
+        self.assertEqual((item["rows"], item["cols"]), (5, 7))
+        self.assertNotIn("strokes", item)
+        self.assertNotIn("threshold", item)
+
+    def test_listing_keeps_other_items_when_a_puzzle_has_invalid_data(self):
+        db.session.add(Nonogram(title="bad", answer="bad", uuid="bad", code="code",
+                                strokes="not json", threshold=180))
+        db.session.commit()
+        uuid = self.client.post("/app/pxlart/regist", json=self.payload).get_json()["uuid"]
+        items = {item["uuid"]: item for item in self.client.get("/app/pxlart/getNonograms").get_json()}
+        self.assertEqual((items["bad"]["rows"], items["bad"]["cols"]), (None, None))
+        self.assertEqual((items[uuid]["rows"], items[uuid]["cols"]), (5, 5))
+        self.assertNotIn("strokes", items["bad"])
+
     def test_missing_database_does_not_create_empty_file(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "missing.sqlite"
